@@ -161,8 +161,13 @@ pub struct OpenAiEmbeddingProvider {
 impl OpenAiEmbeddingProvider {
     pub fn new(base_url: impl Into<String>, api_key: Option<String>, model: impl Into<String>, model_revision: impl Into<String>, dim: u32, profile_id: &str) -> Self {
         let model_s: String = model.into();
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .unwrap_or_default();
         Self {
-            client: reqwest::Client::new(),
+            client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key,
             model: model_s.clone(),
@@ -202,14 +207,28 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
             }
             let body: serde_json::Value = resp.json().await.map_err(|e| StoreError::business("MTX-EMBEDDING-UPSTREAM", e.to_string()))?;
             let data = body.get("data").and_then(|d| d.as_array()).ok_or_else(|| StoreError::business("MTX-EMBEDDING-UPSTREAM", "missing data array"))?;
-            let mut out = Vec::with_capacity(data.len());
-            for item in data {
+            if data.len() != texts.len() {
+                return Err(StoreError::business("MTX-EMBEDDING-UPSTREAM", format!("expected {} embeddings, got {}", texts.len(), data.len())));
+            }
+            let mut indexed: Vec<(usize, &serde_json::Value)> = Vec::with_capacity(data.len());
+            for (pos, item) in data.iter().enumerate() {
+                let idx = item.get("index").and_then(|v| v.as_u64()).map(|u| u as usize).unwrap_or(pos);
+                indexed.push((idx, item));
+            }
+            indexed.sort_by_key(|(idx, _)| *idx);
+            let mut out = Vec::with_capacity(indexed.len());
+            for (_, item) in indexed {
                 let arr = item.get("embedding").and_then(|e| e.as_array()).ok_or_else(|| StoreError::business("MTX-EMBEDDING-UPSTREAM", "missing embedding array"))?;
                 let v: Vec<f32> = arr.iter().filter_map(|x| x.as_f64().map(|f| f as f32)).collect();
                 if v.len() != self.profile.dim as usize {
                     return Err(StoreError::business("MTX-EMBEDDING-DIM-MISMATCH", format!("expected dim {}, got {}", self.profile.dim, v.len())));
                 }
-                out.push(v);
+                let norm: f32 = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+                if !norm.is_finite() || norm < 1e-12 {
+                    return Err(StoreError::business("MTX-EMBEDDING-UPSTREAM", "non-finite or zero-norm embedding vector"));
+                }
+                let v_norm: Vec<f32> = if (norm - 1.0).abs() > 1e-3 { v.iter().map(|x| x / norm).collect() } else { v };
+                out.push(v_norm);
             }
             Ok(out)
         })

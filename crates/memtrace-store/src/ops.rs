@@ -1045,6 +1045,13 @@ Box::pin(async move {
                 continue;
             }
 
+            let lease_refreshed = sqlx::query("UPDATE jobs SET lease_expires_at=clock_timestamp() + ($4::int * interval '1 second'), updated_at=clock_timestamp() WHERE tenant_id=$1 AND job_id=$2 AND lease_owner=$3 AND status IN ('leased','running')")
+                .bind(job.tenant_id).bind(job.job_id).bind(worker_id).bind(self.config.job_lease_seconds as i32)
+                .execute(&self.store.admin_pool).await?.rows_affected();
+            if lease_refreshed == 0 {
+                continue;
+            }
+
             let worker_auth = AuthContext::system_worker(job.tenant_id);
             let result = self.execute_job(&worker_auth, &job.space_id, &job.kind, &job.input).await;
             match result {

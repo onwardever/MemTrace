@@ -809,8 +809,15 @@ Box::pin(async move {
                 if let Some(ep_id_s) = final_out.get("episode_id").and_then(Value::as_str).map(str::to_string) {
                     if let Ok(ep_id) = Uuid::parse_str(&ep_id_s) {
                         let fut = self.extract_episode_now(auth, space_id, branch_id, ep_id);
-                        if tokio::time::timeout(std::time::Duration::from_millis(self.config.extracted_wait_ms.max(500)), fut).await.is_err() {
-                            final_out["warnings"] = json!(["extraction still running asynchronously; poll via memtrace_inspect"]);
+                        match tokio::time::timeout(std::time::Duration::from_millis(self.config.extracted_wait_ms.max(500)), fut).await {
+                            Ok(Ok(_)) => {}
+                            Ok(Err(e)) => {
+                                let msg: String = e.message.chars().take(200).collect();
+                                final_out["warnings"] = json!([format!("inline extraction failed ({}), job left for background retry: {}", e.code, msg)]);
+                            }
+                            Err(_) => {
+                                final_out["warnings"] = json!(["extraction still running asynchronously; poll via memtrace_inspect"]);
+                            }
                         }
                     }
                 }
@@ -935,14 +942,23 @@ Box::pin(async move {
                 let pv_id = Uuid::now_v7();
                 let ver_seq: i32 = sqlx::query_scalar("SELECT COALESCE(MAX(version_seq), 0) + 1 FROM procedure_versions WHERE space_id=$1 AND procedure_id=$2")
                     .bind(space_id).bind(proc_id).fetch_one(&mut *conn).await?;
+                let rule_json = json!({"condition": "经晋升审批后生效", "instruction": clean.clone(), "boundary": "未晋升前不作为活跃策略执行"});
                 sqlx::query(
                     "INSERT INTO procedure_versions (tenant_id, space_id, procedure_version_id, procedure_id, version_seq, name, display_description, kind, status, risk_tier, origin_trust_tier, target_role, rule, valid_from, created_by, derived_from_episode_ids)
                      VALUES (memtrace_ticket_tenant(), $1, $2, $3, $4, $5, $6, 'rule', $7, $8, $9, 'any', $10, $11, $12, ARRAY[$13])",
                 )
                 .bind(space_id).bind(pv_id).bind(proc_id).bind(ver_seq).bind(&name).bind(&clean)
                 .bind(init_status).bind(risk_tier).bind(&trust_tier)
-                .bind(json!({"condition": "经晋升审批后生效", "instruction": clean.clone(), "boundary": "未晋升前不作为活跃策略执行"}))
+                .bind(&rule_json)
                 .bind(reference_time).bind(&auth.principal_id).bind(ep_id)
+                .execute(&mut *conn).await?;
+                let idx_body = crate::search_text::to_index_terms(&format!("{name} {clean} {rule_json}"));
+                sqlx::query(
+                    "INSERT INTO search_documents (tenant_id, space_id, item_kind, item_id, body)
+                     VALUES (memtrace_ticket_tenant(), $1, 'procedure_version', $2, $3)
+                     ON CONFLICT (tenant_id, space_id, item_kind, item_id) DO UPDATE SET body=EXCLUDED.body, updated_at=clock_timestamp()",
+                )
+                .bind(space_id).bind(pv_id).bind(&idx_body)
                 .execute(&mut *conn).await?;
 
                 let proposal_id = Uuid::now_v7();
@@ -1321,7 +1337,7 @@ Box::pin(async move {
         let time_precision = row.try_get::<String, _>("time_precision")?;
         let experiencer_id = row.try_get::<String, _>("experiencer_id")?;
 
-        let cache_key = sha_tag(format!("{}|{}|{}", sha_tag(text.as_bytes()), self.llm.model_snapshot(), "schema-v1").as_bytes());
+        let cache_key = sha_tag(format!("{}|{}|{}", sha_tag(text.as_bytes()), self.llm.model_snapshot(), "schema-v2").as_bytes());
         let ck = cache_key.clone();
         let cached_ct: Option<(Vec<u8>, Vec<u8>)> = self.store.run_in_tenant_tx(auth, |mut tx| {
 
@@ -1391,25 +1407,121 @@ Box::pin(async move {
             }
         }
 
-        if proposals.is_empty() {
+        fn sanitize_llm_predicate_id(raw: &str) -> Option<String> {
+            let t = raw.trim();
+            let alias = match t {
+                "居住地" | "现居城市" | "所在城市" | "居住城市" => Some("lives_in_city"),
+                "住所" | "居住地址" => Some("lives_in"),
+                "工作单位" | "就职公司" | "雇主" => Some("works_at"),
+                "职位" | "岗位" | "头衔" => Some("job_title"),
+                "编辑器" | "常用编辑器" | "偏好编辑器" => Some("preferred_editor"),
+                "语言" | "编程语言" | "常用语言" => Some("uses_language"),
+                "喜欢" | "偏好" | "爱好" => Some("likes"),
+                "讨厌" | "不喜欢" => Some("dislikes"),
+                "过敏" | "过敏源" | "过敏原" | "过敏食物" => Some("allergic_to"),
+                "昵称" | "代号" => Some("nickname"),
+                _ => None,
+            };
+            if let Some(a) = alias {
+                return Some(a.to_string());
+            }
+            let mut out = String::with_capacity(raw.len().min(64));
+            for c in t.to_lowercase().chars() {
+                if c.is_ascii_lowercase() || c.is_ascii_digit() {
+                    out.push(c);
+                } else if !out.ends_with('_') {
+                    out.push('_');
+                }
+            }
+            let mut s = out.trim_matches('_').to_string();
+            if s.is_empty() {
+                return None;
+            }
+            if s.as_bytes().first().map(|b| b.is_ascii_digit()).unwrap_or(false) {
+                s = format!("p_{s}");
+            }
+            if s.len() > 64 {
+                s.truncate(64);
+                while s.ends_with('_') {
+                    s.pop();
+                }
+            }
+            if s.len() < 2 || !s.as_bytes().first().map(|b| b.is_ascii_lowercase()).unwrap_or(false) {
+                return None;
+            }
+            Some(s)
+        }
+
+        struct LlmCand {
+            pred: String,
+            scope: Value,
+            obj_value: Value,
+            label: String,
+            quote: Option<String>,
+            modality: String,
+            polarity: String,
+            conf: f64,
+            valid_from: DateTime<Utc>,
+            valid_to: Option<DateTime<Utc>>,
+            embed_label: String,
+        }
+
+        let mut cands: Vec<LlmCand> = Vec::new();
+        for p in proposals.iter().take(64) {
+            let Some(pred_id_c) = p.get("predicate_id").and_then(Value::as_str).and_then(sanitize_llm_predicate_id) else {
+                continue;
+            };
+            let obj_text = p.get("object_text").and_then(Value::as_str).map(str::to_string);
+            let obj_value = p.get("object_value").cloned().filter(|v| !v.is_null()).or_else(|| obj_text.clone().map(Value::String));
+            let Some(obj_value) = obj_value else { continue };
+            let label = obj_text.unwrap_or_else(|| obj_value.as_str().map(str::to_string).unwrap_or_else(|| obj_value.to_string()));
+            if label.is_empty() || label.len() > 2000 {
+                continue;
+            }
+            let scope = p.get("scope").filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}));
+            let modality = match p.get("modality").and_then(Value::as_str).unwrap_or("").to_lowercase().as_str() {
+                "actual" => "actual".into(),
+                "planned" => "planned".into(),
+                "hypothetical" => "hypothetical".into(),
+                "reported" => "reported".into(),
+                _ => modality.clone(),
+            };
+            let polarity = match p.get("polarity").and_then(Value::as_str).unwrap_or("").to_lowercase().as_str() {
+                "negative" => "negative".into(),
+                "positive" => "positive".into(),
+                _ => polarity.clone(),
+            };
+            let valid_from = p.get("valid_from").and_then(Value::as_str).and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).unwrap_or(reference_time);
+            let valid_to = p.get("valid_to").and_then(Value::as_str).and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).filter(|t| *t > valid_from);
+            let conf = p.get("confidence").and_then(Value::as_f64).unwrap_or(0.7).clamp(0.0, 1.0);
+            let quote = p.get("quote").and_then(Value::as_str).filter(|q| !q.is_empty()).map(str::to_string);
+            let embed_label = format!("{pred_id_c} {label}");
+            cands.push(LlmCand { pred: pred_id_c, scope, obj_value, label, quote, modality, polarity, conf, valid_from, valid_to, embed_label });
+        }
+
+        if cands.is_empty() {
+            self.store.run_in_tenant_tx(auth, |mut tx| {
+                Box::pin(async move {
+                    let res = sqlx::query("UPDATE jobs SET status='succeeded', updated_at=clock_timestamp() WHERE space_id=$1 AND kind='extract_episode' AND input->>'episode_id' = $2 AND status IN ('queued','leased','running')")
+                        .bind(space_id).bind(episode_id.to_string()).execute(&mut *tx).await.map(|_| ());
+                    (tx, res.map_err(StoreError::from))
+                })
+            }).await?;
             return Ok(0);
         }
 
-        let mut embed_texts = Vec::new();
-        for p in &proposals {
-            let label = p.get("object_text").and_then(Value::as_str).or_else(|| p.get("object_value").and_then(Value::as_str)).unwrap_or("");
-            embed_texts.push(format!("{} {}", p.get("predicate_id").and_then(Value::as_str).unwrap_or(""), label));
-        }
+        let embed_texts: Vec<String> = cands.iter().map(|c| c.embed_label.clone()).collect();
         let vecs = self.embedder.embed(&embed_texts).await?;
 
         let mut count = 0usize;
-        for (idx, p) in proposals.iter().enumerate() {
-            let pred_id_c = p.get("predicate_id").and_then(Value::as_str).unwrap_or("likes").to_string();
-            let scope = p.get("scope").cloned().unwrap_or(json!({}));
-            let obj_text = p.get("object_text").and_then(Value::as_str).map(str::to_string);
-            let obj_value = p.get("object_value").cloned().filter(|v| !v.is_null()).or_else(|| obj_text.clone().map(Value::String));
-            let quote = p.get("quote").and_then(Value::as_str).filter(|q| !q.is_empty());
-            let (ss, se, qh) = if let Some(q) = quote {
+        let mut skipped = 0usize;
+        for (idx, cand) in cands.iter().enumerate() {
+            let pred_id_c = cand.pred.clone();
+            let scope = cand.scope.clone();
+            let obj_value = cand.obj_value.clone();
+            let label_str = cand.label.clone();
+            let quote_ref = cand.quote.as_deref();
+            let (ss, se, qh) = if let Some(q) = quote_ref {
                 if let Some(pos) = text.find(q) {
                     (Some(pos as i64), Some((pos + q.len()) as i64), Some(sha_tag(q.as_bytes())))
                 } else {
@@ -1418,17 +1530,19 @@ Box::pin(async move {
             } else {
                 (None, None, None)
             };
-            let stmt = obj_text.clone().map(|o| format!("{experiencer_id} {pred_id_c} {o}")).unwrap_or_else(|| pred_id_c.clone());
+            let stmt = format!("{experiencer_id} {pred_id_c} {label_str}");
             let pv = vecs.get(idx).cloned();
-            let conf = p.get("confidence").and_then(Value::as_f64).unwrap_or(0.7);
+            let conf = cand.conf;
+            let valid_from = cand.valid_from;
+            let valid_to = cand.valid_to;
             let exp_name = experiencer_id.clone();
             let time_precision = time_precision.clone();
-            let modality = modality.clone();
-            let polarity = polarity.clone();
+            let modality = cand.modality.clone();
+            let polarity = cand.polarity.clone();
             let trust_tier = trust_tier.clone();
             let source_kind = source_kind.clone();
 
-            let made = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let made_res = self.store.run_in_tenant_tx(auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -1438,8 +1552,8 @@ Box::pin(async move {
                     let bm = load_branch_meta(&mut *conn, space_id, branch_id).await?;
                     let subj_id = Engine::resolve_or_create_entity_by_name(self, &mut *conn, space_id, &exp_name, "subject").await?;
                     let spec = FactWriteSpec {
-                        subject_entity_id: subj_id, predicate_id: pred_id_c, object_entity_id: None, object_value: obj_value,
-                        scope, valid_from: reference_time, valid_to: None, time_precision: time_precision.clone(),
+                        subject_entity_id: subj_id, predicate_id: pred_id_c, object_entity_id: None, object_value: Some(obj_value),
+                        scope, valid_from, valid_to, time_precision: time_precision.clone(),
                         modality, polarity, confidence: conf,
                         trust_tier: trust_tier.clone(), source_kind: source_kind.clone(), epistemic_origin: "inferred".into(),
                         reference_time, assertion_id: None, assertion_statement: stmt,
@@ -1450,10 +1564,22 @@ Box::pin(async move {
     }).await;
     (tx, res)
 })
-}).await?;
-            if !made.deduplicated {
-                count += 1;
+}).await;
+            match made_res {
+                Ok(made) => {
+                    if !made.deduplicated {
+                        count += 1;
+                    }
+                }
+                Err(e) => {
+                    skipped += 1;
+                    tracing::warn!(space_id = %space_id, episode_id = %episode_id, code = %e.code, msg = %e.message, "skipping failed LLM fact proposal");
+                }
             }
+        }
+
+        if skipped > 0 {
+            tracing::warn!(space_id = %space_id, episode_id = %episode_id, skipped, written = count, "episode extraction skipped invalid or failed proposals");
         }
 
         // Mark corresponding extract_episode jobs succeeded.

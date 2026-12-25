@@ -123,8 +123,13 @@ pub struct OpenAiCompatibleExtractor {
 
 impl OpenAiCompatibleExtractor {
     pub fn new(base_url: impl Into<String>, api_key: Option<String>, model: impl Into<String>) -> Self {
+        let client = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .timeout(std::time::Duration::from_secs(120))
+            .build()
+            .unwrap_or_default();
         Self {
-            client: reqwest::Client::new(),
+            client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key,
             model: model.into(),
@@ -132,21 +137,114 @@ impl OpenAiCompatibleExtractor {
     }
 }
 
+fn salvage_complete_fact_objects(s: &str) -> Vec<Value> {
+    let mut out = Vec::new();
+    let mut in_str = false;
+    let mut escape = false;
+    let mut depth: i32 = 0;
+    let mut start_idx: Option<usize> = None;
+    for (idx, ch) in s.char_indices() {
+        if in_str {
+            if escape {
+                escape = false;
+            } else if ch == '\\' {
+                escape = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_str = true,
+            '{' => {
+                if depth == 0 {
+                    start_idx = Some(idx);
+                }
+                depth += 1;
+            }
+            '}' if depth > 0 => {
+                depth -= 1;
+                let closed_start = if depth == 0 { start_idx.take() } else { None };
+                if let Some(v) = closed_start.and_then(|st| serde_json::from_str::<Value>(&s[st..=idx]).ok()).filter(|v| v.is_object()) {
+                    out.push(v);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn parse_facts_from_llm_content(content: &str) -> SResult<Vec<Value>> {
+    let s = content.trim();
+    let direct = serde_json::from_str::<Value>(s).ok();
+    let parsed = if let Some(v) = direct {
+        Some(v)
+    } else {
+        match (s.find('{'), s.rfind('}')) {
+            (Some(start), Some(end)) if end > start => serde_json::from_str::<Value>(&s[start..=end]).ok(),
+            _ => None,
+        }
+        .or_else(|| {
+            match (s.find('['), s.rfind(']')) {
+                (Some(start), Some(end)) if end > start => serde_json::from_str::<Value>(&s[start..=end]).ok(),
+                _ => None,
+            }
+        })
+    };
+    if let Some(v) = parsed {
+        if let Some(arr) = v.as_array() {
+            return Ok(arr.clone());
+        }
+        if let Some(arr) = v.get("facts").and_then(Value::as_array) {
+            return Ok(arr.clone());
+        }
+        if v.is_object() && v.get("predicate_id").is_some() {
+            return Ok(vec![v.clone()]);
+        }
+        if v.is_object() {
+            return Ok(Vec::new());
+        }
+    }
+    let scope = s.find("\"facts\"").map(|i| &s[i..]).unwrap_or(s);
+    let salvaged = salvage_complete_fact_objects(scope);
+    if !salvaged.is_empty() {
+        return Ok(salvaged);
+    }
+    Err(StoreError::business("MTX-LLM-JSON", "LLM response did not contain valid JSON facts payload"))
+}
+
 impl LlmExtractor for OpenAiCompatibleExtractor {
     fn model_snapshot(&self) -> String {
-        format!("openai:{}", self.model)
+        format!("openai:{}-prompt-v2", self.model)
     }
 
     fn extract<'a>(&'a self, text: &'a str) -> Pin<Box<dyn std::future::Future<Output = SResult<Vec<Value>>> + Send + 'a>> {
         Box::pin(async move {
             let prompt = format!(
-                "Extract durable semantic facts from the memory text. Return JSON {{\"facts\":[{{\"predicate_id\":\"lives_in|preferred_editor|works_at|likes|...\",\"object_text\":\"...\",\"object_value\":...,\"quote\":\"exact contiguous substring copied verbatim from input\",\"scope\":{{}},\"modality\":\"actual|planned|hypothetical|reported\",\"polarity\":\"positive|negative\",\"confidence\":0.8}}]}}. Never invent quotes. Input:\n{text}"
+                "You extract durable long-term memory facts from Chinese or English text.\n\
+                 Return ONLY a JSON object {{\"facts\":[...]}} with 0 to 10 atomic facts. Each fact object has:\n\
+                 - \"predicate_id\": lowercase snake_case identifier matching ^[a-z][a-z0-9_]{{1,63}}$. Prefer these canonical predicates when applicable: lives_in_city, works_at, job_title, preferred_editor, uses_language, likes, dislikes, allergic_to, nickname, lives_in; otherwise a concise English noun-phrase snake_case predicate (e.g. release_window, favorite_food, preferred_language, planned_exercise).\n\
+                 - \"object_text\": concise string value of the fact (e.g. city name \"合肥\", product, version, activity). Use \"object_value\" instead only for numeric/boolean values.\n\
+                 - \"quote\": exact contiguous substring copied verbatim from the input supporting this fact (never invent or translate the quote).\n\
+                 - \"scope\": object (use {{\"environment\":\"work\"}} or {{\"environment\":\"personal\"}} only when context clearly states environment).\n\
+                 - \"modality\": \"actual\" | \"planned\" | \"hypothetical\" | \"reported\" (plans use \"planned\", rumors/hearsay use \"reported\").\n\
+                 - \"polarity\": \"positive\" | \"negative\" (negated facts like \"no longer uses\" or \"not allergic\" use \"negative\").\n\
+                 - \"confidence\": number 0.5..0.95.\n\
+                 - Optional \"valid_from\" / \"valid_to\" RFC3339 strings only if an explicit date/time is stated in the text.\n\
+                 Rules: For \"moved to X\" emit ONLY the current city once (do NOT also emit the old city as positive lives_in). For \"like drinking / allergic to / fear / hobby\", map to canonical likes/allergic_to/dislikes where natural and put the noun in object_text (e.g. running/exercise value). Keep at most 8 concise facts, close all JSON brackets promptly.\n\
+                 Do NOT extract secrets/passwords/API keys, one-off tool commands, greetings, weather small talk, stickers/wallpapers, or ephemeral chit-chat. Never put non-snake_case text in predicate_id.\n\
+                 Input text:\n{text}"
             );
             let mut req = self.client.post(format!("{}/chat/completions", self.base_url)).json(&json!({
                 "model": self.model,
                 "messages": [{"role": "user", "content": prompt}],
                 "response_format": {"type": "json_object"},
-                "temperature": 0
+                "temperature": 0,
+                "frequency_penalty": 0.2,
+                "presence_penalty": 0.1,
+                "max_tokens": 1024,
+                "stream": false
             }));
             if let Some(k) = &self.api_key {
                 req = req.bearer_auth(k);
@@ -160,8 +258,7 @@ impl LlmExtractor for OpenAiCompatibleExtractor {
                 .pointer("/choices/0/message/content")
                 .and_then(Value::as_str)
                 .ok_or_else(|| StoreError::business("MTX-LLM-UPSTREAM", "missing chat content"))?;
-            let parsed: Value = serde_json::from_str(content).map_err(|e| StoreError::business("MTX-LLM-JSON", e.to_string()))?;
-            Ok(parsed.get("facts").and_then(Value::as_array).cloned().unwrap_or_default())
+            parse_facts_from_llm_content(content)
         })
     }
 }

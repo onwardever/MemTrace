@@ -1,0 +1,786 @@
+{
+  "suite": "HNSW Recall@20 and partial HNSW calibration on real bge-m3 embeddings",
+  "dataset_source": "Real conversation turns from LongMemEval s_cleaned embedded by local bge-m3 INT8 (dim=1024, CLS pooling, L2-normalized)",
+  "embedding_endpoint": "http://127.0.0.1:18771/v1",
+  "parameters": {
+    "large_vectors": 30000,
+    "normal_vectors": 8000,
+    "normal_spaces": 160,
+    "queries_held_out": 48,
+    "local_gate_recall20_min": 0.95,
+    "local_gate_p95_ms_max": 35.0
+  },
+  "started_at": "2026-12-25T17:03:46.810395+00:00",
+  "large_embedding_seconds": 2778.2,
+  "other_embedding_seconds": 748.1,
+  "large_space_id": "01a2ae5e-79be-77f8-a39b-03f6019b6fbf",
+  "insert_and_analyze_seconds": 103.6,
+  "existing_indexes_before_partial": [
+    {
+      "name": "_memtrace_migrations_pkey",
+      "def": "CREATE UNIQUE INDEX _memtrace_migrations_pkey ON public._memtrace_migrations USING btree (version)"
+    },
+    {
+      "name": "spaces_pkey",
+      "def": "CREATE UNIQUE INDEX spaces_pkey ON public.spaces USING btree (tenant_id, space_id)"
+    },
+    {
+      "name": "space_routing_pkey",
+      "def": "CREATE UNIQUE INDEX space_routing_pkey ON public.space_routing USING btree (tenant_id, space_id)"
+    },
+    {
+      "name": "branches_pkey",
+      "def": "CREATE UNIQUE INDEX branches_pkey ON public.branches USING btree (tenant_id, space_id, branch_id)"
+    },
+    {
+      "name": "branches_tenant_id_space_id_name_key",
+      "def": "CREATE UNIQUE INDEX branches_tenant_id_space_id_name_key ON public.branches USING btree (tenant_id, space_id, name)"
+    },
+    {
+      "name": "branch_lineage_pkey",
+      "def": "CREATE UNIQUE INDEX branch_lineage_pkey ON public.branch_lineage USING btree (tenant_id, space_id, branch_id, ancestor_branch_id)"
+    },
+    {
+      "name": "space_grants_pkey",
+      "def": "CREATE UNIQUE INDEX space_grants_pkey ON public.space_grants USING btree (tenant_id, space_id, principal_id, scope_name)"
+    },
+    {
+      "name": "space_commits_pkey",
+      "def": "CREATE UNIQUE INDEX space_commits_pkey ON public.space_commits USING btree (tenant_id, space_id, commit_id)"
+    },
+    {
+      "name": "space_commits_tenant_id_space_id_branch_id_local_seq_key",
+      "def": "CREATE UNIQUE INDEX space_commits_tenant_id_space_id_branch_id_local_seq_key ON public.space_commits USING btree (tenant_id, space_id, branch_id, local_seq)"
+    },
+    {
+      "name": "space_commits_tenant_id_space_id_space_seq_key",
+      "def": "CREATE UNIQUE INDEX space_commits_tenant_id_space_id_space_seq_key ON public.space_commits USING btree (tenant_id, space_id, space_seq)"
+    },
+    {
+      "name": "tags_pkey",
+      "def": "CREATE UNIQUE INDEX tags_pkey ON public.tags USING btree (tenant_id, space_id, tag_name)"
+    },
+    {
+      "name": "import_batches_pkey",
+      "def": "CREATE UNIQUE INDEX import_batches_pkey ON public.import_batches USING btree (tenant_id, space_id, batch_id)"
+    },
+    {
+      "name": "predicate_defs_pkey",
+      "def": "CREATE UNIQUE INDEX predicate_defs_pkey ON public.predicate_defs USING btree (tenant_id, space_id, predicate_id)"
+    },
+    {
+      "name": "entities_pkey",
+      "def": "CREATE UNIQUE INDEX entities_pkey ON public.entities USING btree (tenant_id, space_id, entity_id)"
+    },
+    {
+      "name": "entity_keys_pkey",
+      "def": "CREATE UNIQUE INDEX entity_keys_pkey ON public.entity_keys USING btree (tenant_id, space_id, key_type, normalized_value)"
+    },
+    {
+      "name": "idx_entity_keys_entity",
+      "def": "CREATE INDEX idx_entity_keys_entity ON public.entity_keys USING btree (tenant_id, space_id, entity_id)"
+    },
+    {
+      "name": "entity_aliases_pkey",
+      "def": "CREATE UNIQUE INDEX entity_aliases_pkey ON public.entity_aliases USING btree (tenant_id, space_id, entity_id, normalized_alias)"
+    },
+    {
+      "name": "idx_entity_aliases_lookup",
+      "def": "CREATE INDEX idx_entity_aliases_lookup ON public.entity_aliases USING btree (tenant_id, space_id, normalized_alias)"
+    },
+    {
+      "name": "slots_pkey",
+      "def": "CREATE UNIQUE INDEX slots_pkey ON public.slots USING btree (tenant_id, space_id, slot_id)"
+    },
+    {
+      "name": "slots_tenant_id_space_id_subject_entity_id_predicate_id_sco_key",
+      "def": "CREATE UNIQUE INDEX slots_tenant_id_space_id_subject_entity_id_predicate_id_sco_key ON public.slots USING btree (tenant_id, space_id, subject_entity_id, predicate_id, scope_hash)"
+    },
+    {
+      "name": "episodes_pkey",
+      "def": "CREATE UNIQUE INDEX episodes_pkey ON public.episodes USING btree (tenant_id, space_id, episode_id)"
+    },
+    {
+      "name": "idx_episodes_time",
+      "def": "CREATE INDEX idx_episodes_time ON public.episodes USING btree (tenant_id, space_id, occurred_from DESC)"
+    },
+    {
+      "name": "idx_episodes_session",
+      "def": "CREATE INDEX idx_episodes_session ON public.episodes USING btree (tenant_id, space_id, session_id, occurred_from) WHERE (session_id IS NOT NULL)"
+    },
+    {
+      "name": "idx_episodes_import_batch",
+      "def": "CREATE INDEX idx_episodes_import_batch ON public.episodes USING btree (tenant_id, space_id, import_batch_id) WHERE (import_batch_id IS NOT NULL)"
+    },
+    {
+      "name": "assertion_revisions_pkey",
+      "def": "CREATE UNIQUE INDEX assertion_revisions_pkey ON public.assertion_revisions USING btree (tenant_id, space_id, revision_id)"
+    },
+    {
+      "name": "idx_assertions_subject_pred",
+      "def": "CREATE INDEX idx_assertions_subject_pred ON public.assertion_revisions USING btree (tenant_id, space_id, subject_entity_id, predicate_id, valid_from)"
+    },
+    {
+      "name": "idx_assertions_object",
+      "def": "CREATE INDEX idx_assertions_object ON public.assertion_revisions USING btree (tenant_id, space_id, object_entity_id, predicate_id) WHERE (object_entity_id IS NOT NULL)"
+    },
+    {
+      "name": "idx_assertions_slot_valid",
+      "def": "CREATE INDEX idx_assertions_slot_valid ON public.assertion_revisions USING btree (tenant_id, space_id, slot_id, valid_from) WHERE (slot_id IS NOT NULL)"
+    },
+    {
+      "name": "idx_assertions_import_batch",
+      "def": "CREATE INDEX idx_assertions_import_batch ON public.assertion_revisions USING btree (tenant_id, space_id, import_batch_id) WHERE (import_batch_id IS NOT NULL)"
+    },
+    {
+      "name": "branch_assertion_events_pkey",
+      "def": "CREATE UNIQUE INDEX branch_assertion_events_pkey ON public.branch_assertion_events USING btree (tenant_id, space_id, branch_id, assertion_id, event_seq)"
+    },
+    {
+      "name": "idx_branch_events_replay",
+      "def": "CREATE INDEX idx_branch_events_replay ON public.branch_assertion_events USING btree (tenant_id, space_id, branch_id, assertion_id, event_seq DESC)"
+    },
+    {
+      "name": "idx_branch_events_seq",
+      "def": "CREATE INDEX idx_branch_events_seq ON public.branch_assertion_events USING btree (tenant_id, space_id, branch_id, event_seq)"
+    },
+    {
+      "name": "evidence_links_pkey",
+      "def": "CREATE UNIQUE INDEX evidence_links_pkey ON public.evidence_links USING btree (tenant_id, space_id, evidence_id)"
+    },
+    {
+      "name": "idx_evidence_revision",
+      "def": "CREATE INDEX idx_evidence_revision ON public.evidence_links USING btree (tenant_id, space_id, revision_id)"
+    },
+    {
+      "name": "idx_evidence_episode",
+      "def": "CREATE INDEX idx_evidence_episode ON public.evidence_links USING btree (tenant_id, space_id, episode_id)"
+    },
+    {
+      "name": "revision_links_pkey",
+      "def": "CREATE UNIQUE INDEX revision_links_pkey ON public.revision_links USING btree (tenant_id, space_id, from_revision_id, to_revision_id, link_type)"
+    },
+    {
+      "name": "idx_revision_links_to",
+      "def": "CREATE INDEX idx_revision_links_to ON public.revision_links USING btree (tenant_id, space_id, to_revision_id, link_type)"
+    },
+    {
+      "name": "conflict_sets_pkey",
+      "def": "CREATE UNIQUE INDEX conflict_sets_pkey ON public.conflict_sets USING btree (tenant_id, space_id, conflict_id)"
+    },
+    {
+      "name": "conflict_members_pkey",
+      "def": "CREATE UNIQUE INDEX conflict_members_pkey ON public.conflict_members USING btree (tenant_id, space_id, conflict_id, revision_id)"
+    },
+    {
+      "name": "procedures_pkey",
+      "def": "CREATE UNIQUE INDEX procedures_pkey ON public.procedures USING btree (tenant_id, space_id, procedure_id)"
+    },
+    {
+      "name": "procedures_tenant_id_space_id_name_key",
+      "def": "CREATE UNIQUE INDEX procedures_tenant_id_space_id_name_key ON public.procedures USING btree (tenant_id, space_id, name)"
+    },
+    {
+      "name": "procedure_versions_pkey",
+      "def": "CREATE UNIQUE INDEX procedure_versions_pkey ON public.procedure_versions USING btree (tenant_id, space_id, procedure_version_id)"
+    },
+    {
+      "name": "procedure_versions_tenant_id_space_id_procedure_id_version__key",
+      "def": "CREATE UNIQUE INDEX procedure_versions_tenant_id_space_id_procedure_id_version__key ON public.procedure_versions USING btree (tenant_id, space_id, procedure_id, version_seq)"
+    },
+    {
+      "name": "idx_procedure_versions_lookup",
+      "def": "CREATE INDEX idx_procedure_versions_lookup ON public.procedure_versions USING btree (tenant_id, space_id, status, kind, target_role)"
+    },
+    {
+      "name": "procedure_feedback_pkey",
+      "def": "CREATE UNIQUE INDEX procedure_feedback_pkey ON public.procedure_feedback USING btree (tenant_id, space_id, feedback_id)"
+    },
+    {
+      "name": "procedure_feedback_tenant_id_space_id_procedure_version_id__key",
+      "def": "CREATE UNIQUE INDEX procedure_feedback_tenant_id_space_id_procedure_version_id__key ON public.procedure_feedback USING btree (tenant_id, space_id, procedure_version_id, task_run_id)"
+    },
+    {
+      "name": "context_blocks_pkey",
+      "def": "CREATE UNIQUE INDEX context_blocks_pkey ON public.context_blocks USING btree (tenant_id, space_id, block_id)"
+    },
+    {
+      "name": "collections_pkey",
+      "def": "CREATE UNIQUE INDEX collections_pkey ON public.collections USING btree (tenant_id, space_id, collection_id)"
+    },
+    {
+      "name": "collections_tenant_id_space_id_parent_id_name_key",
+      "def": "CREATE UNIQUE INDEX collections_tenant_id_space_id_parent_id_name_key ON public.collections USING btree (tenant_id, space_id, parent_id, name)"
+    },
+    {
+      "name": "collection_closure_pkey",
+      "def": "CREATE UNIQUE INDEX collection_closure_pkey ON public.collection_closure USING btree (tenant_id, space_id, ancestor_id, descendant_id)"
+    },
+    {
+      "name": "idx_collection_closure_desc",
+      "def": "CREATE INDEX idx_collection_closure_desc ON public.collection_closure USING btree (tenant_id, space_id, descendant_id, depth)"
+    },
+    {
+      "name": "item_collections_pkey",
+      "def": "CREATE UNIQUE INDEX item_collections_pkey ON public.item_collections USING btree (tenant_id, space_id, collection_id, item_kind, item_id)"
+    },
+    {
+      "name": "idx_item_collections_item",
+      "def": "CREATE INDEX idx_item_collections_item ON public.item_collections USING btree (tenant_id, space_id, item_kind, item_id)"
+    },
+    {
+      "name": "search_documents_pkey",
+      "def": "CREATE UNIQUE INDEX search_documents_pkey ON public.search_documents USING btree (tenant_id, space_id, item_kind, item_id)"
+    },
+    {
+      "name": "idx_search_documents_bm25",
+      "def": "CREATE INDEX idx_search_documents_bm25 ON public.search_documents USING bm25 (body) WITH (text_config=simple)"
+    },
+    {
+      "name": "idx_search_documents_tsv",
+      "def": "CREATE INDEX idx_search_documents_tsv ON public.search_documents USING gin (search_tsv)"
+    },
+    {
+      "name": "embeddings_mp_default_pkey",
+      "def": "CREATE UNIQUE INDEX embeddings_mp_default_pkey ON ONLY public.embeddings_mp_default USING btree (tenant_id, space_id, model_profile_id, rep_kind, content_sha256)"
+    },
+    {
+      "name": "embeddings_mp_default_p0_pkey",
+      "def": "CREATE UNIQUE INDEX embeddings_mp_default_p0_pkey ON public.embeddings_mp_default_p0 USING btree (tenant_id, space_id, model_profile_id, rep_kind, content_sha256)"
+    },
+    {
+      "name": "embeddings_mp_default_p1_pkey",
+      "def": "CREATE UNIQUE INDEX embeddings_mp_default_p1_pkey ON public.embeddings_mp_default_p1 USING btree (tenant_id, space_id, model_profile_id, rep_kind, content_sha256)"
+    },
+    {
+      "name": "embeddings_mp_default_p2_pkey",
+      "def": "CREATE UNIQUE INDEX embeddings_mp_default_p2_pkey ON public.embeddings_mp_default_p2 USING btree (tenant_id, space_id, model_profile_id, rep_kind, content_sha256)"
+    },
+    {
+      "name": "embeddings_mp_default_p3_pkey",
+      "def": "CREATE UNIQUE INDEX embeddings_mp_default_p3_pkey ON public.embeddings_mp_default_p3 USING btree (tenant_id, space_id, model_profile_id, rep_kind, content_sha256)"
+    },
+    {
+      "name": "idx_embeddings_default_hnsw",
+      "def": "CREATE INDEX idx_embeddings_default_hnsw ON ONLY public.embeddings_mp_default USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    {
+      "name": "embeddings_mp_default_p0_embedding_idx",
+      "def": "CREATE INDEX embeddings_mp_default_p0_embedding_idx ON public.embeddings_mp_default_p0 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    {
+      "name": "embeddings_mp_default_p1_embedding_idx",
+      "def": "CREATE INDEX embeddings_mp_default_p1_embedding_idx ON public.embeddings_mp_default_p1 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    {
+      "name": "embeddings_mp_default_p2_embedding_idx",
+      "def": "CREATE INDEX embeddings_mp_default_p2_embedding_idx ON public.embeddings_mp_default_p2 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    {
+      "name": "embeddings_mp_default_p3_embedding_idx",
+      "def": "CREATE INDEX embeddings_mp_default_p3_embedding_idx ON public.embeddings_mp_default_p3 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+    },
+    {
+      "name": "jobs_pkey",
+      "def": "CREATE UNIQUE INDEX jobs_pkey ON public.jobs USING btree (tenant_id, space_id, job_id)"
+    },
+    {
+      "name": "uq_jobs_active_dedupe",
+      "def": "CREATE UNIQUE INDEX uq_jobs_active_dedupe ON public.jobs USING btree (tenant_id, space_id, kind, dedupe_key) WHERE (status = ANY (ARRAY['queued'::text, 'leased'::text, 'running'::text]))"
+    },
+    {
+      "name": "idx_jobs_claim",
+      "def": "CREATE INDEX idx_jobs_claim ON public.jobs USING btree (run_after, created_at) WHERE (status = 'queued'::text)"
+    },
+    {
+      "name": "job_effects_pkey",
+      "def": "CREATE UNIQUE INDEX job_effects_pkey ON public.job_effects USING btree (tenant_id, space_id, job_id, effect_ordinal)"
+    },
+    {
+      "name": "change_log_pkey",
+      "def": "CREATE UNIQUE INDEX change_log_pkey ON public.change_log USING btree (tenant_id, space_id, space_seq)"
+    },
+    {
+      "name": "idempotency_keys_pkey",
+      "def": "CREATE UNIQUE INDEX idempotency_keys_pkey ON public.idempotency_keys USING btree (tenant_id, scope_key, idempotency_key)"
+    },
+    {
+      "name": "mount_profiles_pkey",
+      "def": "CREATE UNIQUE INDEX mount_profiles_pkey ON public.mount_profiles USING btree (tenant_id, mount_profile_id)"
+    },
+    {
+      "name": "mounts_pkey",
+      "def": "CREATE UNIQUE INDEX mounts_pkey ON public.mounts USING btree (tenant_id, mount_id)"
+    },
+    {
+      "name": "context_packs_pkey",
+      "def": "CREATE UNIQUE INDEX context_packs_pkey ON public.context_packs USING btree (tenant_id, space_id, pack_id)"
+    },
+    {
+      "name": "origin_identity_map_pkey",
+      "def": "CREATE UNIQUE INDEX origin_identity_map_pkey ON public.origin_identity_map USING btree (tenant_id, origin_namespace, source_space_id, source_id)"
+    },
+    {
+      "name": "idx_origin_identity_target",
+      "def": "CREATE INDEX idx_origin_identity_target ON public.origin_identity_map USING btree (tenant_id, target_id)"
+    },
+    {
+      "name": "audit_log_pkey",
+      "def": "CREATE UNIQUE INDEX audit_log_pkey ON public.audit_log USING btree (audit_seq)"
+    },
+    {
+      "name": "proposals_pkey",
+      "def": "CREATE UNIQUE INDEX proposals_pkey ON public.proposals USING btree (tenant_id, space_id, proposal_id)"
+    },
+    {
+      "name": "profile_pages_pkey",
+      "def": "CREATE UNIQUE INDEX profile_pages_pkey ON public.profile_pages USING btree (tenant_id, space_id, profile_id)"
+    },
+    {
+      "name": "profile_pages_tenant_id_space_id_subject_key_branch_id_key",
+      "def": "CREATE UNIQUE INDEX profile_pages_tenant_id_space_id_subject_key_branch_id_key ON public.profile_pages USING btree (tenant_id, space_id, subject_key, branch_id)"
+    },
+    {
+      "name": "inference_cache_pkey",
+      "def": "CREATE UNIQUE INDEX inference_cache_pkey ON public.inference_cache USING btree (tenant_id, cache_key)"
+    },
+    {
+      "name": "retrieval_traces_pkey",
+      "def": "CREATE UNIQUE INDEX retrieval_traces_pkey ON public.retrieval_traces USING btree (tenant_id, space_id, pack_id)"
+    },
+    {
+      "name": "api_keys_pkey",
+      "def": "CREATE UNIQUE INDEX api_keys_pkey ON public.api_keys USING btree (tenant_id, key_id)"
+    },
+    {
+      "name": "api_keys_key_hash_key",
+      "def": "CREATE UNIQUE INDEX api_keys_key_hash_key ON public.api_keys USING btree (key_hash)"
+    },
+    {
+      "name": "shard_groups_pkey",
+      "def": "CREATE UNIQUE INDEX shard_groups_pkey ON public.shard_groups USING btree (group_id)"
+    },
+    {
+      "name": "shard_map_pkey",
+      "def": "CREATE UNIQUE INDEX shard_map_pkey ON public.shard_map USING btree (tenant_id, placement_shard_group)"
+    },
+    {
+      "name": "observations_pkey",
+      "def": "CREATE UNIQUE INDEX observations_pkey ON public.observations USING btree (tenant_id, space_id, observation_id, version_seq)"
+    },
+    {
+      "name": "import_plans_pkey",
+      "def": "CREATE UNIQUE INDEX import_plans_pkey ON public.import_plans USING btree (tenant_id, import_plan_id)"
+    },
+    {
+      "name": "branch_episodes_pkey",
+      "def": "CREATE UNIQUE INDEX branch_episodes_pkey ON public.branch_episodes USING btree (tenant_id, space_id, branch_id, episode_id)"
+    },
+    {
+      "name": "idx_branch_episodes_ep",
+      "def": "CREATE INDEX idx_branch_episodes_ep ON public.branch_episodes USING btree (tenant_id, space_id, episode_id)"
+    }
+  ],
+  "shared_hnsw_sweep": {
+    "strict_order_ef40": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 93.17,
+      "exec_p95_ms": 113.28,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "        ->  Seq Scan on embeddings_mp_default_p2 embeddings_mp_default (actual time=0.021..90.586 rows=30000 loops=1)"
+      ]
+    },
+    "strict_order_ef64": {
+      "recall_at_20": 0.9844,
+      "exec_p50_ms": 2.31,
+      "exec_p95_ms": 3.66,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=1.886..1.997 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef128": {
+      "recall_at_20": 0.9979,
+      "exec_p50_ms": 3.4,
+      "exec_p95_ms": 4.78,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=2.160..2.288 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef256": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 5.96,
+      "exec_p95_ms": 9.5,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=4.420..4.558 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef512": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 9.58,
+      "exec_p95_ms": 11.97,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=8.537..8.685 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef40": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 92.72,
+      "exec_p95_ms": 104.27,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "        ->  Seq Scan on embeddings_mp_default_p2 embeddings_mp_default (actual time=0.033..86.924 rows=30000 loops=1)"
+      ]
+    },
+    "relaxed_order_ef64": {
+      "recall_at_20": 0.9844,
+      "exec_p50_ms": 2.51,
+      "exec_p95_ms": 3.56,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=1.581..1.692 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef128": {
+      "recall_at_20": 0.9979,
+      "exec_p50_ms": 3.81,
+      "exec_p95_ms": 5.03,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=2.627..2.782 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef256": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 5.68,
+      "exec_p95_ms": 7.2,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=4.401..4.546 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef512": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 9.67,
+      "exec_p95_ms": 12.51,
+      "queries_using_hnsw_plan": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=9.535..9.692 rows=20 loops=1)"
+      ]
+    }
+  },
+  "worker_http_status": 200,
+  "worker_http_response": "{\"processed\":1}",
+  "online_partial_job_status": "succeeded",
+  "online_partial_job_checkpoint": {
+    "result": {
+      "online": true,
+      "skipped": false,
+      "space_id": "01a2ae5e-79be-77f8-a39b-03f6019b6fbf",
+      "indisvalid": true,
+      "already_existed": false,
+      "partial_hnsw_index": "idx_emb_hnsw_d6e8acc816d1bef105a430c1",
+      "partitions_attached": 4
+    }
+  },
+  "online_partial_build_seconds_including_worker": 46.152,
+  "partial_parent_index_name": "idx_emb_hnsw_d6e8acc816d1bef105a430c1",
+  "partial_child_indexes_total_bytes": 245817344,
+  "shared_hnsw_index_bytes": 0,
+  "partial_hnsw_sweep": {
+    "relaxed_order_ef64": {
+      "recall_at_20": 0.9938,
+      "exec_p50_ms": 3.03,
+      "exec_p95_ms": 4.38,
+      "queries_using_partial_index": 48,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 on embeddings_mp_default_p2 embeddings_mp_default (actual time=1.446..1.600 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef128": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 5.18,
+      "exec_p95_ms": 7.19,
+      "queries_using_partial_index": 48,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 on embeddings_mp_default_p2 embeddings_mp_default (actual time=3.149..3.285 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef256": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 5.92,
+      "exec_p95_ms": 8.5,
+      "queries_using_partial_index": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=6.183..6.342 rows=20 loops=1)"
+      ]
+    },
+    "relaxed_order_ef512": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 10.17,
+      "exec_p95_ms": 13.7,
+      "queries_using_partial_index": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=8.709..8.854 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef64": {
+      "recall_at_20": 0.9938,
+      "exec_p50_ms": 3.69,
+      "exec_p95_ms": 5.37,
+      "queries_using_partial_index": 48,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 on embeddings_mp_default_p2 embeddings_mp_default (actual time=2.780..2.974 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef128": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 6.24,
+      "exec_p95_ms": 9.53,
+      "queries_using_partial_index": 48,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 on embeddings_mp_default_p2 embeddings_mp_default (actual time=3.559..3.772 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef256": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 7.7,
+      "exec_p95_ms": 9.94,
+      "queries_using_partial_index": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=6.452..6.626 rows=20 loops=1)"
+      ]
+    },
+    "strict_order_ef512": {
+      "recall_at_20": 1.0,
+      "exec_p50_ms": 11.06,
+      "exec_p95_ms": 21.51,
+      "queries_using_partial_index": 0,
+      "sample_plan_first_lines": [
+        "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=10.525..10.701 rows=20 loops=1)"
+      ]
+    }
+  },
+  "production_default_partial_gate": {
+    "config": "relaxed_order_ef256",
+    "recall_at_20": 1.0,
+    "exec_p95_ms": 8.5,
+    "recall_gate_pass": true,
+    "latency_gate_pass": true
+  },
+  "best_partial_config": {
+    "name": "relaxed_order_ef128",
+    "recall_at_20": 1.0,
+    "exec_p50_ms": 5.18,
+    "exec_p95_ms": 7.19,
+    "queries_using_partial_index": 48,
+    "sample_plan_first_lines": [
+      "  ->  Index Scan using idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 on embeddings_mp_default_p2 embeddings_mp_default (actual time=3.149..3.285 rows=20 loops=1)"
+    ]
+  },
+  "elapsed_seconds": 3717.4,
+  "finished_at": "2026-12-25T18:05:44.234693+00:00",
+  "scope_boundary": "Single local PostgreSQL 17 container on a single Docker host, real bge-m3 INT8 embeddings of real LongMemEval turns (query vectors held out from indexed turns), planner-issued EXPLAIN ANALYZE SQL times (not pure network p95). Not a 100M-scale or multi-AZ production benchmark.",
+  "post_run_hnsw_index_audit": {
+    "reason": "Read-only post-run verification of index names, storage sizes and planner index selection. The benchmark script's shared_hnsw_sweep.queries_using_hnsw_plan counter looked for substrings 'hnsw' or 'idx_embeddings_default', which miss PostgreSQL's partition child HNSW names 'embeddings_mp_default_p*_embedding_idx' (verified AM=hnsw below), and shared_hnsw_index_bytes read pg_relation_size('public.idx_embeddings_default_hnsw') on a non-existent/partitioned parent (0). Raw recall/latency measurements in shared_hnsw_sweep and partial_hnsw_sweep are preserved untouched. The original shared_hnsw_sweep ran BEFORE the partial index was built (so ef40 sample plan is Seq Scan); running shared SQL again after partial build makes the planner pick the partial index at ef40..ef128, which is why plan usage is reported from recorded sample plans + index AM catalog and partial-sweep re-verification instead.",
+    "hnsw_leaf_indexes": [
+      {
+        "name": "embeddings_mp_default_p0_embedding_idx",
+        "indisvalid": true,
+        "predicate": "",
+        "bytes": 16392192,
+        "indexdef": "CREATE INDEX embeddings_mp_default_p0_embedding_idx ON public.embeddings_mp_default_p0 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+      },
+      {
+        "name": "embeddings_mp_default_p1_embedding_idx",
+        "indisvalid": true,
+        "predicate": "",
+        "bytes": 19259392,
+        "indexdef": "CREATE INDEX embeddings_mp_default_p1_embedding_idx ON public.embeddings_mp_default_p1 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+      },
+      {
+        "name": "embeddings_mp_default_p2_embedding_idx",
+        "indisvalid": true,
+        "predicate": "",
+        "bytes": 260923392,
+        "indexdef": "CREATE INDEX embeddings_mp_default_p2_embedding_idx ON public.embeddings_mp_default_p2 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+      },
+      {
+        "name": "embeddings_mp_default_p3_embedding_idx",
+        "indisvalid": true,
+        "predicate": "",
+        "bytes": 14753792,
+        "indexdef": "CREATE INDEX embeddings_mp_default_p3_embedding_idx ON public.embeddings_mp_default_p3 USING hnsw (embedding vector_cosine_ops) WITH (m='16', ef_construction='64')"
+      },
+      {
+        "name": "idx_emb_hnsw_d6e8acc816d1bef105a430c1_p0",
+        "indisvalid": true,
+        "predicate": "(space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)",
+        "bytes": 16384,
+        "indexdef": "CREATE INDEX idx_emb_hnsw_d6e8acc816d1bef105a430c1_p0 ON public.embeddings_mp_default_p0 USING hnsw (embedding vector_cosine_ops) WITH (m='32', ef_construction='128') WHERE (space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)"
+      },
+      {
+        "name": "idx_emb_hnsw_d6e8acc816d1bef105a430c1_p1",
+        "indisvalid": true,
+        "predicate": "(space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)",
+        "bytes": 16384,
+        "indexdef": "CREATE INDEX idx_emb_hnsw_d6e8acc816d1bef105a430c1_p1 ON public.embeddings_mp_default_p1 USING hnsw (embedding vector_cosine_ops) WITH (m='32', ef_construction='128') WHERE (space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)"
+      },
+      {
+        "name": "idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2",
+        "indisvalid": true,
+        "predicate": "(space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)",
+        "bytes": 245768192,
+        "indexdef": "CREATE INDEX idx_emb_hnsw_d6e8acc816d1bef105a430c1_p2 ON public.embeddings_mp_default_p2 USING hnsw (embedding vector_cosine_ops) WITH (m='32', ef_construction='128') WHERE (space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)"
+      },
+      {
+        "name": "idx_emb_hnsw_d6e8acc816d1bef105a430c1_p3",
+        "indisvalid": true,
+        "predicate": "(space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)",
+        "bytes": 16384,
+        "indexdef": "CREATE INDEX idx_emb_hnsw_d6e8acc816d1bef105a430c1_p3 ON public.embeddings_mp_default_p3 USING hnsw (embedding vector_cosine_ops) WITH (m='32', ef_construction='128') WHERE (space_id = '01a2ae5e-79be-77f8-a39b-03f6019b6fbf'::uuid)"
+      }
+    ],
+    "shared_hnsw_leaf_total_bytes": 311328768,
+    "partial_hnsw_leaf_total_bytes": 245817344,
+    "shared_sweep_recorded_plans": {
+      "strict_order_ef40": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 93.17,
+        "exec_p95_ms": 113.28,
+        "sample_plan_first_lines": [
+          "        ->  Seq Scan on embeddings_mp_default_p2 embeddings_mp_default (actual time=0.021..90.586 rows=30000 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "strict_order_ef64": {
+        "recall_at_20": 0.9844,
+        "exec_p50_ms": 2.31,
+        "exec_p95_ms": 3.66,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=1.886..1.997 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "strict_order_ef128": {
+        "recall_at_20": 0.9979,
+        "exec_p50_ms": 3.4,
+        "exec_p95_ms": 4.78,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=2.160..2.288 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "strict_order_ef256": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 5.96,
+        "exec_p95_ms": 9.5,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=4.420..4.558 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "strict_order_ef512": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 9.58,
+        "exec_p95_ms": 11.97,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=8.537..8.685 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "relaxed_order_ef40": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 92.72,
+        "exec_p95_ms": 104.27,
+        "sample_plan_first_lines": [
+          "        ->  Seq Scan on embeddings_mp_default_p2 embeddings_mp_default (actual time=0.033..86.924 rows=30000 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "relaxed_order_ef64": {
+        "recall_at_20": 0.9844,
+        "exec_p50_ms": 2.51,
+        "exec_p95_ms": 3.56,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=1.581..1.692 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "relaxed_order_ef128": {
+        "recall_at_20": 0.9979,
+        "exec_p50_ms": 3.81,
+        "exec_p95_ms": 5.03,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=2.627..2.782 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "relaxed_order_ef256": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 5.68,
+        "exec_p95_ms": 7.2,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=4.401..4.546 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      },
+      "relaxed_order_ef512": {
+        "recall_at_20": 1.0,
+        "exec_p50_ms": 9.67,
+        "exec_p95_ms": 12.51,
+        "sample_plan_first_lines": [
+          "  ->  Index Scan using embeddings_mp_default_p2_embedding_idx on embeddings_mp_default_p2 embeddings_mp_default (actual time=9.535..9.692 rows=20 loops=1)"
+        ],
+        "original_queries_using_hnsw_plan_raw_script_counter": 0
+      }
+    },
+    "partial_sweep_verified_plan_distribution": {
+      "relaxed_order_ef64": {
+        "partial_hnsw": 48,
+        "shared_partition_hnsw": 0,
+        "seq_scan_other": 0
+      },
+      "relaxed_order_ef128": {
+        "partial_hnsw": 48,
+        "shared_partition_hnsw": 0,
+        "seq_scan_other": 0
+      },
+      "relaxed_order_ef256": {
+        "partial_hnsw": 0,
+        "shared_partition_hnsw": 48,
+        "seq_scan_other": 0
+      },
+      "relaxed_order_ef512": {
+        "partial_hnsw": 0,
+        "shared_partition_hnsw": 48,
+        "seq_scan_other": 0
+      },
+      "strict_order_ef64": {
+        "partial_hnsw": 48,
+        "shared_partition_hnsw": 0,
+        "seq_scan_other": 0
+      },
+      "strict_order_ef128": {
+        "partial_hnsw": 48,
+        "shared_partition_hnsw": 0,
+        "seq_scan_other": 0
+      },
+      "strict_order_ef256": {
+        "partial_hnsw": 0,
+        "shared_partition_hnsw": 48,
+        "seq_scan_other": 0
+      },
+      "strict_order_ef512": {
+        "partial_hnsw": 0,
+        "shared_partition_hnsw": 48,
+        "seq_scan_other": 0
+      }
+    },
+    "partial_sweep_query_vectors_reproduced_all_8_recall_values": true
+  }
+}

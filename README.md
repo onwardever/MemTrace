@@ -5,7 +5,7 @@
 MemTrace 让智能体随时间/使用持续积累并演化记忆：原生支持**情景（Episodic）、语义（Semantic）、程序性（Procedural）**三类长期记忆与工作上下文，内置**双时态时序知识图谱**、**记忆固化**与**分级自治冲突消解**、**MCP 原生工具接口**；支持**跨智能体实时挂载与离线迁移**；支持**单节点（Docker Compose / systemd）**与**单地域 3 AZ 高可用分布式**部署形态。
 
 > **当前交付状态（重要）**：本仓库同时交付经确认的架构方案、6 篇 ADR、Draft 2020-12 JSON Schema 契约、DDL 与测试夹具，以及 **Rust workspace 完整实现**（`memtrace-core` / `memtrace-store` / `memtrace-mtrace` / `memtrace-server`，单二进制 `memtrace`）。
-> 本地已实测通过：release 构建、`clippy -D warnings`、**45/45** Rust 测试（真实源码编译 `pgvector 1.0.0` + `pg_textsearch 1.7.0` 的 PG 17.10 / 18.7 集成、`proptest` 参考模型、真实 `rmcp` stdio/Streamable HTTP 双时代客户端往返、跨 Agent 挂载与 `.mtrace`/Parquet/OCI 迁移、大空间部分索引在线构建/配额/孤儿回收闭环）、CLI 10/10 端到端、容器故障注入账本一致性、Python/TS SDK 各 3/3 测试、Phase 0 本地向量/BM25/RLS 过滤召回门禁全部通过、根 `Dockerfile` 完整多阶段构建与 `docker compose up -d --build` 真实起栈、CNPG v1.31 operand 真实 bootstrap 与 19/19 admission webhook dry-run、Patroni 三节点同步 HA 硬杀主切换（RTO 22.479s / RPO=0）、MinIO S3 WAL 归档与 PITR（RTO 8.295s、恢复后 doctor 17/17）、`cargo-deny` 全量四项（含在线 advisories 漏洞库，EXIT 0）与严格 `tsc`、官方 MCP conformance 通用场景实测。
+> 本地已实测通过：release 构建、`clippy -D warnings`、**50/50** Rust 测试（真实源码编译 `pgvector 1.0.0` + `pg_textsearch 1.7.0` 的 PG 17.10 / 18.7 集成、`proptest` 参考模型、真实 `rmcp` stdio/Streamable HTTP 双时代客户端往返、跨 Agent 挂载与 `.mtrace`/Parquet/OCI 迁移、大空间部分索引在线构建/配额/孤儿回收闭环）、CLI 10/10 端到端、容器故障注入账本一致性、Python/TS SDK 各 3/3 测试、Phase 0 本地向量/BM25/RLS 过滤召回门禁全部通过、根 `Dockerfile` 完整多阶段构建与 `docker compose up -d --build` 真实起栈、CNPG v1.31 operand 真实 bootstrap 与 19/19 admission webhook dry-run、Patroni 三节点同步 HA 硬杀主切换（RTO 22.479s / RPO=0）、MinIO S3 WAL 归档与 PITR（RTO 8.295s、恢复后 doctor 17/17）、`cargo-deny` 全量四项（含在线 advisories 漏洞库，EXIT 0）与严格 `tsc`、官方 MCP conformance 通用场景实测。
 > **生产多 AZ 物理环境验收项**（1 亿向量 SLA、物理 3 AZ 同步复制 RPO≈0/RTO<60s、真实宿主 OAuth 登录联调、第三方红队等）**未声称已达成**，逐条见 [`docs/implementation-status.md`](docs/implementation-status.md)。
 
 ## 1. 已确认的核心决策（8 项）
@@ -130,7 +130,39 @@ $BIN serve --listen 127.0.0.1:8765
 - Python：`sdk/python/`（`pip install -e sdk/python`），`from memtrace_sdk import MemTraceClient`。测试：先启动本地 `memtrace serve`，再运行 `python -m unittest discover -s sdk/python/tests -v`（测试读取环境变量 `MEMTRACE_TEST_URL`（默认 `http://127.0.0.1:18766`）与 `MEMTRACE_TEST_TOKEN`（默认 `sdk-owner-token-abcdef1234567890`），客户端用法 `MemTraceClient(base_url, api_key=...)`）。
 - TypeScript（Node ≥ 20，零第三方运行时依赖，原生 `fetch`）：`sdk/typescript/memtrace.mjs`（包名 `@memtrace/sdk`，ESM 类型声明 `memtrace.d.mts` 与 `memtrace.d.ts`——`.mjs` 在 NodeNext 解析下匹配 `.d.mts`，已用 `tsc 5.9.3 --noEmit --strict` 实测通过）。测试：同样先启动本地 `memtrace serve`，再运行 `node --test sdk/typescript/test/memtrace.test.mjs`（读取相同的 `MEMTRACE_TEST_URL` / `MEMTRACE_TEST_TOKEN` 环境变量，用法 `new MemTraceClient({ baseUrl, apiKey })`）。
 
-### 4.4 其他部署形态
+### 4.4 接入真实 Embedding 与 LLM（本地或 OpenAI 兼容服务）
+
+MemTrace 默认零外部依赖使用离线哈希向量 `LocalFeatureHashEmbedder` 与启发式抽取器 `OfflineHeuristicExtractor`（机制可复现，非语义效果上限）。接入真实模型走 `OpenAiEmbeddingProvider` 与 `OpenAiCompatibleExtractor`（均通过 OpenAI 兼容 HTTP `/v1` 接口）：
+
+| TOML 配置键 | 对应环境变量 | 说明 |
+|---|---|---|
+| `embedding_base_url` | `MEMTRACE_EMBEDDING_BASE_URL`（未设置时回退 `OPENAI_BASE_URL`） | OpenAI 兼容向量服务根路径（含 `/v1`），例如本地 `http://127.0.0.1:18771/v1` |
+| `embedding_model` | `MEMTRACE_EMBEDDING_MODEL` | 模型名，如 `bge-m3`、`bge-large-zh-v1.5`、`multilingual-e5-large`（须输出 **1024 维**以匹配 `embeddings_mp_default vector(1024)`） |
+| `embedding_profile_id` | `MEMTRACE_EMBEDDING_PROFILE_ID` | 可选；不填时按模型名派生（如 `emb-bge-m3`），避免不同模型向量在同一 `model_profile_id` 下串扰 |
+| `embedding_api_key` | `MEMTRACE_EMBEDDING_API_KEY`（回退 `OPENAI_API_KEY`） | 外部服务 Bearer Key；本地服务可留空 |
+| `llm_base_url` | `MEMTRACE_LLM_BASE_URL` | OpenAI 兼容对话服务根路径（含 `/v1`），如本地 llama.cpp `http://127.0.0.1:18772/v1` |
+| `llm_model` | `MEMTRACE_LLM_MODEL` | 抽取模型名（仅设 `llm_base_url` 不设模型时默认 `local-model`） |
+| `llm_api_key` | `MEMTRACE_LLM_API_KEY`（回退 `OPENAI_API_KEY`） | 外部 LLM Key；本地服务可留空 |
+| `data_residency_local_only` | `MEMTRACE_DATA_RESIDENCY_LOCAL_ONLY` | 默认 `true` 时**仅放行解析后 host 为回环地址**（`127.0.0.1`/`localhost`/`::1`）的 Embedding 与 LLM 端点（URL 按 `Url` host 解析而非子串匹配，防止查询串伪装回环），非回环外部服务回退本地离线实现；设为 `false` 才允许访问外部 API |
+
+Provider 与抽取工程细节：
+- `OpenAiEmbeddingProvider` 自带连接超时 10s、总超时 60s，按响应 `data[].index` 排序对齐输入顺序、校验返回条数与维度并做 L2 归一化检查（非有限/零向量拒绝）。
+- `OpenAiCompatibleExtractor` 带 10s 连接超时 / 180s 总超时、`temperature=0`、`response_format={"type":"json_object"}`，支持剥离 Markdown 代码围栏或正文包裹提取 JSON；提示词引导中文/英文原子事实、规范 snake_case `predicate_id`、逐字 `quote`、`modality`/`polarity` 与可选时间区间，并明确排除密钥口令类敏感信息。
+- `extract_episode_now`（`facts.rs`）在事务外先调 LLM 再落库（缓存加密存储）：对 LLM 返回的 `predicate_id` 做常见中文别名映射与 snake_case 规范化/长度校验，**保留提案自身的 `modality`（planned/actual 等）与 `polarity`（positive/negative）**、可选 `valid_from`/`valid_to`，并对每条提案独立容错（单条无效提案只跳过计数并告警，不再整集回滚进死信；可处理的有效事实全部提交并标记任务 `succeeded`）。
+- `remember` 使用 `sync: "extracted"` 触发事务外同步抽取；`extracted_wait_ms`（默认 1500ms，TOML `extracted_wait_ms` 或环境变量 `MEMTRACE_EXTRACTED_WAIT_MS`）是同步等待上限——本地小参数 LLM 推理较慢时应调大到如 `120000`–`240000`（120–240s），避免超时中断后落入异步任务。后台批处理任务的 `job_lease_seconds`（默认 180s，TOML/env `MEMTRACE_JOB_LEASE_SECONDS`）会在每个 job 即将执行前按 `lease_owner` 逐条刷新，避免慢 LLM job 在批次内排队过期被其他 worker 重复领取。
+
+附带的本地 Embedding 服务脚本 `scripts/local_embedding_server.py` 用 `onnxruntime` CPU 跑 `BAAI/bge-m3` ONNX（支持官方单文件 `model_int8.onnx` 量化模型，568MB、CPU 推理快），做官方配置的 **CLS pooling + L2 归一化**，暴露 OpenAI 兼容 `/v1/embeddings`：
+
+```bash
+python -m pip install "onnxruntime>=1.20" "tokenizers>=0.20,<1.0" numpy
+python scripts/local_embedding_server.py --model-dir ~/.cache/memtrace-models/bge-m3-int8 --port 18771
+# MemTrace 本地接入（数据不出本机，保持 data_residency_local_only=true）：
+export MEMTRACE_EMBEDDING_BASE_URL=http://127.0.0.1:18771/v1
+export MEMTRACE_EMBEDDING_MODEL=bge-m3
+export MEMTRACE_LLM_BASE_URL=http://127.0.0.1:18772/v1   # 可选：本地 OpenAI 兼容 LLM（如 llama.cpp llama-server）
+```
+
+### 4.5 其他部署形态
 
 - **systemd 裸机**：`deploy/systemd/memtrace.service`（网关）+ `memtrace-worker.service`（巩固/异步任务 worker）+ `config.toml.example` / `memtrace.env.example`。
 - **PgBouncer**：`deploy/pgbouncer/pgbouncer.ini`（`pool_mode = session`——因为引擎在会话内执行 `SET ROLE memtrace_app` 与事务级 HMAC 票据 GUC，不能用 transaction pooling 跨事务复用会话状态）。
@@ -146,7 +178,7 @@ $BIN serve --listen 127.0.0.1:8765
 - `crates/memtrace-core`：纯领域类型、双时态区间代数、分级冲突策略、封闭条件 AST 与工作流校验、JCS/SHA-256/Ed25519、JSON Schema 契约与错误码；测试 `tests/{conformance,properties,unit_rules}.rs`（含 `proptest`）。
 - `crates/memtrace-store`：PG 连接池与迁移（`pool.rs`，角色创建用集群级 `pg_advisory_xact_lock` 防并发竞态）、HMAC 票据（`authz.rs`）、空间与 ACL（`spaces.rs`）、不可变断言与双时态（`facts.rs`/`fact_view.rs`）、分支 Fork/Overlay/合并/rebase/revert（`branch.rs`）、统一事务 `commit_batch`（`engine.rs`）、冲突消解、擦除与后台任务执行（`ops.rs`：含 `build_space_hnsw_partial` 在线部分索引构建与配额熔断、孤儿索引回收 `cleanup_orphan_partial_hnsw_indexes`）、技能生命周期与工具绑定（`proc.rs`）、混合检索与 ContextPack（`recall.rs`：≤4096 向量小空间精确预过滤；大空间 `relaxed_order` + 可配 `hnsw_ef_search`（默认 256）+ 按 `max_partial_hnsw_indexes != 0` 幂等投递后台 `build_space_hnsw_partial` 专属部分 HNSW 索引任务）、`mount.rs`、`sharding.rs`、`llm.rs`、`embed.rs`、`commits.rs`。
 - `crates/memtrace-mtrace`：`.mtrace` 签名/JCS/Schema/领域验证、`age` 加密、staging 原子导入与增量幂等、向量复用/重嵌、OCI layout 与 Registry HTTP、Parquet、Mem0/Graphiti 适配器。
-- `crates/memtrace-server`：`memtrace` 二进制 CLI、`http.rs`（MCP Streamable HTTP + REST + PRM + metrics + 后台 worker 定期孤儿索引回收）、`mcp_handler.rs`（12 工具 + Resources/Prompts/SEP-2640 Skills + 双挂载）、`authn.rs`（本地令牌/API Key/HMAC 票据/JWT RS256）、`stdio.rs`（stdio 服务与 `--proxy`）、`doctor.rs`（17 项自检）、`bench.rs`；集成测试在 `crates/memtrace-server/tests/`（7 个测试文件 27 项，含 `pg_large_space_hnsw.rs` 4 项）。
+- `crates/memtrace-server`：`memtrace` 二进制 CLI、`http.rs`（MCP Streamable HTTP + REST + PRM + metrics + 后台 worker 定期孤儿索引回收）、`mcp_handler.rs`（12 工具 + Resources/Prompts/SEP-2640 Skills + 双挂载）、`authn.rs`（本地令牌/API Key/HMAC 票据/JWT RS256）、`stdio.rs`（stdio 服务与 `--proxy`）、`doctor.rs`（17 项自检）、`bench.rs`；集成测试在 `crates/memtrace-server/tests/`（8 个测试文件 32 项，含 `pg_large_space_hnsw.rs` 4 项与 `pg_llm_and_channels.rs` 5 项）。
 - `migrations/0001_initial_draft.sql`、`migrations/0002_runtime_extensions.sql`、`migrations/0003_security_and_branch_episodes.sql`（安全 RLS 补丁、`branch_episodes` 与分支可见 Episode 函数）。
 
 ### 部署与运维
@@ -158,10 +190,11 @@ $BIN serve --listen 127.0.0.1:8765
 ### SDK、脚本与实测报告
 
 - `sdk/python/`（`memtrace-sdk`）、`sdk/typescript/`（`@memtrace/sdk`）。
-- `scripts/`：`verify-all.sh`（一键构建/clippy/测试/CLI 自动建库 migrate/doctor/keygen 冒烟，支持 `SKIP_DEPLOY_VALIDATE=1` 在构建容器内运行）、`smoke_cli_e2e.py`、`chaos_ledger_test.py`、`eval_harness.py`、`validate-deployments.py`、`patroni_ha_test.py`（Patroni 三节点杀主切换实测）、`pitr_s3_test.py`（MinIO S3 WAL 归档 + `barman-cloud` PITR 实测）。
+- `scripts/`：`verify-all.sh`（一键构建/clippy/测试/CLI 自动建库 migrate/doctor/keygen 冒烟，支持 `SKIP_DEPLOY_VALIDATE=1` 在构建容器内运行）、`smoke_cli_e2e.py`、`chaos_ledger_test.py`、`eval_harness.py`、`validate-deployments.py`、`patroni_ha_test.py`（Patroni 三节点杀主切换实测）、`pitr_s3_test.py`（MinIO S3 WAL 归档 + `barman-cloud` PITR 实测）、`local_embedding_server.py`（本地 `bge-m3` ONNX CPU OpenAI 兼容嵌入服务，CLS pooling + L2 归一化、HTTP/1.1 长连接高 backlog）、`retrieval_quality_bench.py`（中文长期记忆检索/时序冲突/程序晋升门控/LLM 抽取与下游 QA 消融）、`longmemeval_bench.py`（公开 LongMemEval 数据集适配、分层子集会话级检索消融与本地模型 QA）、`real_embed_hnsw_bench.py`（真实 bge-m3 向量分布上的共享/部分 HNSW Recall@20 门禁与参数 Pareto 校准）。
+- `spec/benchmarks/zh_memory_bench.json`：自构合成中文长期记忆标注集（虚构无隐私，明确非公开学术榜单；覆盖释义情景检索、精确词情景检索、跨时 `as_of` 知识更新、多值共存、权威源保持、程序性规则候选→审批晋升→active 召回门控与不可信来源隔离、LLM 抽取事实问答）。
 - `.github/workflows/`：`ci.yml`（`rust-checks`：PG17/PG18 源码扩展镜像构建 + Rust build/clippy/全量测试/CLI E2E + SDK Python/TS 测试 + `tsc --strict` + 部署校验；`security-audit`：`cargo-deny check advisories licenses bans sources` + `RUSTSEC-2026-0620` 稳定版/非 AVX-512 前置断言）、`ha-pitr.yml`（手动 `workflow_dispatch` 与每周定时触发 Patroni HA 与 MinIO S3 PITR 重型演练）。**说明**：仓库尚未推送 GitHub 远端，CI YAML 与全部内嵌 bash 已通过本地 PyYAML 解析与 `bash -n` 校验、关键命令已在本机等价环境实跑，但未在 GitHub 云端 runner 触发执行。
-- `benchmarks/`（真实运行产出的原始 JSON）：`phase0-local.json`、`chaos-local.json`、`cli-e2e.json`、`eval-local.json`、`compose-local.json`、`cnpg-local.json`、`mcp-conformance.json`、`patroni-ha-local.json`、`pitr-s3-local.json`。
-- 实现与验证状态文档：[`docs/implementation-status.md`](docs/implementation-status.md)、[`docs/benchmarks-phase0.md`](docs/benchmarks-phase0.md)。
+- `benchmarks/`（真实运行产出的原始 JSON）：`phase0-local.json`、`chaos-local.json`、`cli-e2e.json`、`eval-local.json`、`compose-local.json`、`cnpg-local.json`、`mcp-conformance.json`、`patroni-ha-local.json`、`pitr-s3-local.json`，以及 Batch B 真实模型基准报告：`zh-emb-bge-local.json`、`zh-emb-hash-local.json`、`zh-extract-heuristic.json`、`zh-extract-qwen.json`、`zh-quality-local.json`、`longmemeval-local.json`、`hnsw-real-embeddings.json`、`batch-b-run-summary.json`。
+- 实现与验证状态文档：[`docs/implementation-status.md`](docs/implementation-status.md)、[`docs/benchmarks-phase0.md`](docs/benchmarks-phase0.md)、[`docs/benchmarks-batch-b.md`](docs/benchmarks-batch-b.md)（真实 bge-m3 + 本地 Qwen2.5-3B 抽取/QA 消融与真实向量 HNSW 校准）。
 
 ### 主设计文档与决策记录
 
@@ -181,7 +214,7 @@ $BIN serve --listen 127.0.0.1:8765
 | [`spec/jsonschema/common.schema.json`](spec/jsonschema/common.schema.json) | `https://schemas.memtrace.dev/common/v1/common.schema.json`：公共 UUID/时间/主体引用（禁 `.` 保证票据分隔安全）/SHA-256 摘要/全部共享枚举 |
 | [`spec/jsonschema/mtrace-manifest.schema.json`](spec/jsonschema/mtrace-manifest.schema.json) | `.../mtrace/v1/mtrace-manifest.schema.json`：`.mtrace` 根清单（`required_features` 兼容机制、`persona_transfer` 必带 `identity_mapping`、增量必带 `from_commit_id` 与 `commit_delta`、JCS 安全整数上界、Ed25519 条件必填） |
 | [`spec/jsonschema/mtrace-records.schema.json`](spec/jsonschema/mtrace-records.schema.json) | `.../mtrace/v1/mtrace-records.schema.json`：14 种记录 `$defs` + 封闭 `conditionAst`（6 类算子）与 `workflowSpec`/`workflowStep`（6 类扁平步骤）+ `active` 晋升条件约束 |
-| [`spec/jsonschema/mcp-tools.schema.json`](spec/jsonschema/mcp-tools.schema.json) | `.../mcp/v1/mcp-tools.schema.json`：`x-memtrace-tools` 映射 **12 个 `memtrace_*` 工具**到 24 组输入/输出 `$defs`（均 `additionalProperties:false`；非 dry-run 导入强制 `import_plan_id` + `plan_hash`；实现期增补 `mount_id`/`mount_profile_id`/`branch_id`/`causal_token` 可选参数） |
+| [`spec/jsonschema/mcp-tools.schema.json`](spec/jsonschema/mcp-tools.schema.json) | `.../mcp/v1/mcp-tools.schema.json`：`x-memtrace-tools` 映射 **12 个 `memtrace_*` 工具**到 24 组输入/输出 `$defs`（均 `additionalProperties:false`；非 dry-run 导入强制 `import_plan_id` + `plan_hash`；实现期增补 `mount_id`/`mount_profile_id`/`branch_id`/`causal_token` 可选参数；`recallInput` 另支持可选 `channels`（`bm25`/`dense`/`time`/`graph`，至少 1 项）做通道选择/消融，`explain: true` 时结果返回 `channel_ranks` 实际命中通道排名） |
 
 ### 测试夹具与规则说明
 
@@ -199,10 +232,10 @@ $BIN serve --listen 127.0.0.1:8765
 ### 6.1 Rust 实现期已真实执行并通过的验证（2026-12-24 至 2026-12-25）
 
 - **构建与工具实跑**：Linux Rust 容器内 `cargo build --release --workspace` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 0 告警通过；3 个 Dockerfile（根 `Dockerfile`、`Dockerfile.postgres`、`Dockerfile.cnpg`）`docker build --check` 均 0 告警通过。`cargo-deny 0.22.3` 实跑完整 **`cargo-deny check advisories licenses bans sources`（EXIT 0）**：`advisories ok: 0 errors, 0 warnings`、`licenses ok: 0 errors, 0 warnings`、`sources ok: 0 errors, 0 warnings`、`bans ok: 0 errors, 0 wildcard warnings`（35 条均为传递依赖 `multiple-versions` 提示，`wildcard = 0`，`version="*"` 内部依赖已全部改为显式 `version = "0.1.0"`，未使用的许可证条目已清理使 `license-not-encountered` 告警归零）。安全修复明细：首次联网审计检出 `RUSTSEC-2026-0435`（`thrift 0.17` 无界分配 DoS）与 `RUSTSEC-2026-0595`（`parquet 56` 加密 Bloom filter 明文写），已将 `parquet` 升级到 **`57.3.3`**（连带 `thrift 0.23.0`）并复测 Parquet 导入导出测试全过；其余两条 advisory 仅在文档化的非触发前提或上游无修复条件下 `ignore`（`RUSTSEC-2026-0620` 仅影响 nightly `avx512ifma/avx512vl` 后端，`RUSTSEC-2026-0543` 为上游标注 `No safe upgrade` 的 `chrono` 无人维护提示），CI `security-audit` job 固化全量审计与稳定版/非 AVX-512 前置断言。TypeScript `5.9.3` 严格模式 `tsc --noEmit --strict`（NodeNext/ES2022）对 `memtrace.d.mts`/`memtrace.d.ts` 类型检查通过（期间发现并修复了 `.mjs` 需要 `.d.mts` 声明文件的解析问题）。
-- **Rust 测试 45/45 通过（0 failed）**：在 `parquet 57.3.3` 升级与部分 HNSW 在线护栏改动后重跑 `cargo build --release --workspace`、`cargo clippy --workspace --all-targets -- -D warnings`（0 告警）与 `cargo test --workspace --no-fail-fast -- --test-threads=4`，于 `memtrace/pg:17`（PG **17.10**）与 `memtrace/pg:18`（PG **18.7**）真实容器上执行（两镜像均**源码编译 `pgvector 1.0.0` + `pg_textsearch 1.7.0`**）：
+- **Rust 测试 50/50 通过（0 failed）**：在 `parquet 57.3.3`、部分 HNSW 在线护栏与 Batch B provider/LLM 抽取/`channels` 消融改动后重跑 `cargo test --workspace --no-fail-fast -- --test-threads=4`、`cargo clippy --workspace --all-targets -- -D warnings`（0 告警）与 `cargo build --release --workspace`，于 `memtrace/pg:17`（PG **17.10**）与 `memtrace/pg:18`（PG **18.7**）真实容器上执行（两镜像均**源码编译 `pgvector 1.0.0` + `pg_textsearch 1.7.0`**）：
   - core 18 项（JCS、Ed25519、Schema/领域正负例、双时态/冲突/显式时间锚点门控、6 组 `proptest` 参考模型属性测试）；
-  - server 27 项真库集成（含 PG17/18 迁移与 17 项 `doctor`、双时态追溯修正 `known_at`、Fork/Overlay/三方合并/rebase/revert 与分支 Episode 隔离、不可信规则隔离、分级冲突消解闭环、技能四态绑定与晋升审批、跨 Agent 四种挂载与身份/`mount_id`/MountProfile URL 门控、`.mtrace` 签名/`age`/Parquet/OCI + 真实 `zot` push/pull/向量复用与重嵌零 LLM 抽取、并发原子可见 `{0,N}`、24 并发幂等、`space_seq` 连续、`SKIP LOCKED`/`job_effects` 幂等、跨 PG17+PG18 后端 `ShardPoolRouter` 与 `write_epoch`/因果令牌围栏、真实 `rmcp` 客户端 `2026-07-28` Discover 与 `2025-11-25` Initialize 双时代往返、Prompts 与 SEP-2640 Skills、JWT RS256/PRM、原生 stdio 纯净 JSON 与 `--proxy`、HMAC 伪造/过期拒绝与跨租户 `42501`，以及 `pg_large_space_hnsw.rs` 4 项验证大空间 `relaxed_order`/`ef_search` 不泄漏、在线部分索引构建后父 `indisvalid=true` 且 4 子索引有效并命中目标修订、**在线构建期并发写入 10s 门限内不被阻塞**、**配额熔断 `quota_exceeded` 成功返回并回退共享索引召回仍正常**、**孤儿部分索引只清理已删除空间而保留存活空间索引且重入幂等**）。
-  - **测试抓出并已修复的真实并发缺陷**：全新 PG 集群上多个实例并发 `Store::connect` 时角色检查与 `CREATE ROLE` 存在 TOCTOU 竞态（实测 3/5 并发启动报 `pg_authid` `23505`）；现已在 `pool.rs` 用集群级 `pg_advisory_xact_lock` 包裹角色幂等创建，45 项测试全过。
+  - server 32 项真库集成（含 PG17/18 迁移与 17 项 `doctor`、双时态追溯修正 `known_at`、Fork/Overlay/三方合并/rebase/revert 与分支 Episode 隔离、不可信规则隔离、分级冲突消解闭环、技能四态绑定与晋升审批、跨 Agent 四种挂载与身份/`mount_id`/MountProfile URL 门控、`.mtrace` 签名/`age`/Parquet/OCI + 真实 `zot` push/pull/向量复用与重嵌零 LLM 抽取、并发原子可见 `{0,N}`、24 并发幂等、`space_seq` 连续、`SKIP LOCKED`/`job_effects` 幂等、跨 PG17+PG18 后端 `ShardPoolRouter` 与 `write_epoch`/因果令牌围栏、真实 `rmcp` 客户端 `2026-07-28` Discover 与 `2025-11-25` Initialize 双时代往返、Prompts 与 SEP-2640 Skills、JWT RS256/PRM、原生 stdio 纯净 JSON 与 `--proxy`、HMAC 伪造/过期拒绝与跨租户 `42501`、`pg_large_space_hnsw.rs` 4 项在线部分索引与配额/孤儿护栏，以及 `pg_llm_and_channels.rs` 5 项验证 `channels` 消融与 `explain.channel_ranks`、上游 `index` 乱序对齐与维度/条数校验、脏 LLM 提案清洗与极性/模态保留及单条容错与 0 提案任务收敛、`rule` BM25 索引与 active 晋升召回门控，以及批内慢 job 租约逐条刷新防过期重领）。
+  - **Batch B 抓出并修复的真实缺陷**（详见 `docs/implementation-status.md` 与 `docs/benchmarks-batch-b.md`）：跨库角色并发锁 `dbid` 命名空间隔离缺陷（`pool.rs` 改共享 `postgres` 维护库会话锁 + 提交后建角色 + 重试，全新集群 12 进程并发 `migrate` 12/12 成功）；`kind="rule"` 与 `set_procedure_status` 未写 `search_documents` 导致 `recall` procedural 通道漏召回已晋升规则；`extract_episode_now` 对 0 提案提前返回未标记 job `succeeded` 导致后台重复抽取；`extract_episode_now` 覆盖 LLM 提案 `modality`/`polarity`、未清洗谓词正则约束；`recall` 的 `explain` 参数未输出通道排名；以及批处理 worker 一次性给整批 job 设租约导致慢 LLM job 排队期间租约过期被重复领取（现逐 job 执行前按 `lease_owner` 刷新租约，默认租约 180s）。
 - **大空间部分 HNSW 生产护栏落地**（`crates/memtrace-store/src/ops.rs`）：worker 不再对分区父表直接 `CREATE INDEX` 阻塞写，而是采用**父空壳 `ON ONLY` + 逐分区 `CREATE INDEX CONCURRENTLY` + `ALTER INDEX ... ATTACH PARTITION`** 在线构建；带索引级 `pg_try_advisory_lock` 防并发重复建索引与短临界区配额锁；配额上限 `max_partial_hnsw_indexes`（默认 **256**，env `MEMTRACE_MAX_PARTIAL_HNSW_INDEXES`，0 禁建且召回不投递）超额时返回 `skipped: "quota_exceeded"` 成功状态让检索回退共享索引；后台 worker 每约 60s 调用 `cleanup_orphan_partial_hnsw_indexes()` 自动回收孤儿索引（含未挂载残留子索引）。详见 `deploy/cnpg/README.md` §5。
 - **Patroni 三节点同步 HA 杀主切换实测通过**（`scripts/patroni_ha_test.py`，原始报告 [`benchmarks/patroni-ha-local.json`](benchmarks/patroni-ha-local.json)，`overall_ok=true`）：新构建 `Dockerfile.patroni`（Patroni 4.1.6 + `memtrace/pg:18`）起 3 Patroni + 3 etcd + HAProxy，冷启动至 1 主 2 流复制且 HAProxy RW/RO 就绪 124.217s；对主容器 `docker stop -t 0` 硬杀后，同步备 `patroni-3` 晋升为新主，**经 HAProxy 恢复可提交写 RTO = 22.479s，已确认写 RPO = 0 行丢失**（40 行同步预写全保留，预期 61 行全部落库并在 RO 复核一致，4 个扩展与 `pg_textsearch` 预加载完好）；旧主 `docker start` 经 `pg_rewind` 后 **4.833s** 重加入流复制，三节点全部恢复健康。边界：单 Docker 宿主机容器演练，非物理多 AZ 断电断网（详见 `deploy/patroni/README.md` 与 `docs/runbooks/failover-and-epoch-fencing.md`）。
 - **S3（MinIO）WAL 归档 + `barman-cloud` PITR 实测通过**（`scripts/pitr_s3_test.py`，原始报告 [`benchmarks/pitr-s3-local.json`](benchmarks/pitr-s3-local.json)，`overall_ok=true`）：在隔离网络起本地 MinIO 与两台独立 PG 18（`memtrace/pg-cnpg:18`）容器，源库 `memtrace migrate` + `doctor` 17/17 后做基础备份（上传 **6.827s**）、连续 WAL 归档（`failed_count=0`，追平等待 **2.294s**），按目标时间戳 `2026-12-25 07:00:00.333905+00:00` 在独立容器恢复并回放：下载 **0.53s**、启动回放晋升 **7.514s**、**集群 PITR 总 RTO = 8.295s**；恢复库 **T1=2、T2=2、目标点后 T3=0**（源库 T3 仍为 2），已晋升（`pg_is_in_recovery=false`）、`archive_mode=off`（不写回源归档），**恢复后 `memtrace doctor` 17/17 全过（EXIT 0）**。边界：本地 MinIO 小数据集演练，非异地对象存储 SLA 或 TB 级大卷 RTO（实测命令与排错要点见 `docs/runbooks/backup-restore.md`）。

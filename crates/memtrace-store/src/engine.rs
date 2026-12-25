@@ -31,7 +31,7 @@ impl Default for EngineConfig {
         Self {
             public_base_url: "http://127.0.0.1:8765".into(),
             extracted_wait_ms: 1500,
-            job_lease_seconds: 60,
+            job_lease_seconds: 180,
             max_branch_depth: 8,
             data_residency_local_only: true,
             default_tenant_id: uuid::Uuid::from_u128(1),

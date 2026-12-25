@@ -568,6 +568,20 @@ Box::pin(async move {
                     sqlx::query("UPDATE procedures SET current_version_id=$3 WHERE space_id=$1 AND procedure_id=$2")
                         .bind(space_id).bind(proc_id).bind(pvid).execute(&mut *conn).await?;
                 }
+                let prow = sqlx::query("SELECT name, display_description, rule, workflow FROM procedure_versions WHERE space_id=$1 AND procedure_version_id=$2")
+                    .bind(space_id).bind(pvid).fetch_one(&mut *conn).await?;
+                let pname: String = prow.try_get("name")?;
+                let pdesc: String = prow.try_get::<Option<String>, _>("display_description")?.unwrap_or_default();
+                let prule: Option<Value> = prow.try_get::<Option<Value>, _>("rule")?.filter(|v| !v.is_null());
+                let pworkflow: Option<Value> = prow.try_get::<Option<Value>, _>("workflow")?.filter(|v| !v.is_null());
+                let extra_txt = prule.or(pworkflow).map(|v| v.to_string()).unwrap_or_default();
+                let idx_body = crate::search_text::to_index_terms(&format!("{pname} {pdesc} {extra_txt}"));
+                sqlx::query(
+                    "INSERT INTO search_documents (tenant_id, space_id, item_kind, item_id, body)
+                     VALUES (memtrace_ticket_tenant(), $1, 'procedure_version', $2, $3)
+                     ON CONFLICT (tenant_id, space_id, item_kind, item_id) DO UPDATE SET body=EXCLUDED.body, updated_at=clock_timestamp()",
+                )
+                .bind(space_id).bind(pvid).bind(&idx_body).execute(&mut *conn).await?;
                 let space_uuid = Uuid::parse_str(&space_id.to_string()).unwrap();
                 Ok(json!({"procedure_version_id": pvid, "status": ts_c, "space_id": space_uuid}))
             

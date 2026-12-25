@@ -228,6 +228,13 @@
               }
             }
           }
+        },
+        "channel_ranks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
         }
       }
     },
@@ -514,6 +521,19 @@
         },
         "as_of": {
           "$ref": "#/$defs/asOfSpec"
+        },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "bm25",
+              "dense",
+              "time",
+              "graph"
+            ]
+          }
         },
         "memory_types": {
           "type": "array",

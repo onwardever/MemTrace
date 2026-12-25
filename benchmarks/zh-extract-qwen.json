@@ -1,0 +1,149 @@
+{
+  "suite": "MemTrace Chinese long-term memory benchmark (ablation + LLM extraction + QA)",
+  "label": "Local Qwen2.5-3B-Instruct Q4_K_M extractor (bge embeddings)",
+  "dataset_meta": {
+    "name": "MemTrace Chinese Long-Term Memory Benchmark",
+    "version": "1.0.0",
+    "language": "zh-CN",
+    "is_public_academic_benchmark": false,
+    "description": "Self-authored synthetic Chinese engineering benchmark. Covers paraphrase vs lexical episodic recall, bitemporal/as-of knowledge updates, authority conflict hold, procedural candidate-to-active promotion gating, and real LLM extraction quality. All content is fictional and contains no personal data."
+  },
+  "server_url": "http://127.0.0.1:18769",
+  "started_at": "2026-12-25T16:20:36.890589+00:00",
+  "overall_completed": true,
+  "llm_extraction_vs_raw": {
+    "cases": 8,
+    "raw_episodes_semantic_view_hit_rate": 0.0,
+    "llm_extracted_semantic_view_hit_rate": 1.0,
+    "llm_extracted_semantic_view_hit_rate_include_disputed": 1.0,
+    "mean_facts_per_case": 4.0,
+    "mean_extracted_episode_latency_ms": 24945.5,
+    "overall_quote_span_grounding_rate": 0.8824,
+    "all_extract_jobs_succeeded": true,
+    "all_remember_calls_without_warnings": true,
+    "details": [
+      {
+        "id": "ext_01",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 32326.9,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 2,
+        "quote_span_grounding_rate": 0.6667,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_02",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 23333.93,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 1,
+        "quote_span_grounding_rate": 0.3333,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_03",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 17319.71,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 3,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_04",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 24403.81,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_05",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 18823.84,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 3,
+        "quote_span_grounding_rate": 0.75,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_06",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 20712.9,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_07",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 20384.64,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_08",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 7,
+        "remember_total_ms": 42258.6,
+        "warnings": null,
+        "evidence_links_total": 9,
+        "evidence_links_with_exact_span": 9,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      }
+    ]
+  },
+  "elapsed_seconds": 201.5,
+  "finished_at": "2026-12-25T16:23:58.423932+00:00"
+}

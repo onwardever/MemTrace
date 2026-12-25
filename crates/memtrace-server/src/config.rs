@@ -54,6 +54,7 @@ pub struct MemTraceConfig {
     pub embedding_base_url: Option<String>,
     pub embedding_api_key: Option<String>,
     pub embedding_model: Option<String>,
+    pub embedding_profile_id: Option<String>,
     pub llm_base_url: Option<String>,
     pub llm_api_key: Option<String>,
     pub llm_model: Option<String>,
@@ -61,6 +62,7 @@ pub struct MemTraceConfig {
     pub max_connections: u32,
     pub statement_timeout_ms: u64,
     pub extracted_wait_ms: u64,
+    pub job_lease_seconds: i64,
     pub enable_worker: bool,
     pub worker_poll_ms: u64,
     pub origin_namespace: String,
@@ -91,6 +93,7 @@ impl Default for MemTraceConfig {
             embedding_base_url: None,
             embedding_api_key: None,
             embedding_model: None,
+            embedding_profile_id: None,
             llm_base_url: None,
             llm_api_key: None,
             llm_model: None,
@@ -98,6 +101,7 @@ impl Default for MemTraceConfig {
             max_connections: 16,
             statement_timeout_ms: 15_000,
             extracted_wait_ms: 1500,
+            job_lease_seconds: 180,
             enable_worker: true,
             worker_poll_ms: 400,
             origin_namespace: "memtrace-local-default".into(),
@@ -187,6 +191,42 @@ impl MemTraceConfig {
                 if self.llm_api_key.is_none() {
                     self.llm_api_key = Some(v);
                 }
+            }
+        }
+        for (env_key, slot) in [
+            ("MEMTRACE_EMBEDDING_BASE_URL", &mut self.embedding_base_url),
+            ("MEMTRACE_EMBEDDING_API_KEY", &mut self.embedding_api_key),
+            ("MEMTRACE_EMBEDDING_MODEL", &mut self.embedding_model),
+            ("MEMTRACE_EMBEDDING_PROFILE_ID", &mut self.embedding_profile_id),
+            ("MEMTRACE_LLM_BASE_URL", &mut self.llm_base_url),
+            ("MEMTRACE_LLM_API_KEY", &mut self.llm_api_key),
+            ("MEMTRACE_LLM_MODEL", &mut self.llm_model),
+        ] {
+            if let Ok(v) = std::env::var(env_key) {
+                if !v.is_empty() {
+                    *slot = Some(v);
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_JOB_LEASE_SECONDS") {
+            if let Ok(n) = v.trim().parse::<i64>() {
+                if n >= 5 {
+                    self.job_lease_seconds = n.clamp(5, 86400);
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_EXTRACTED_WAIT_MS") {
+            if let Ok(n) = v.trim().parse::<u64>() {
+                if n >= 100 {
+                    self.extracted_wait_ms = n.clamp(100, 3_600_000);
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_DATA_RESIDENCY_LOCAL_ONLY") {
+            if matches!(v.as_str(), "0" | "false" | "FALSE" | "no") {
+                self.data_residency_local_only = false;
+            } else if matches!(v.as_str(), "1" | "true" | "TRUE" | "yes") {
+                self.data_residency_local_only = true;
             }
         }
     }

@@ -1,0 +1,1210 @@
+{
+  "suite": "MemTrace Chinese long-term memory benchmark (ablation + LLM extraction + QA)",
+  "label": "bge-m3-int8 embedding",
+  "dataset_meta": {
+    "name": "MemTrace Chinese Long-Term Memory Benchmark",
+    "version": "1.0.0",
+    "language": "zh-CN",
+    "is_public_academic_benchmark": false,
+    "description": "Self-authored synthetic Chinese engineering benchmark. Covers paraphrase vs lexical episodic recall, bitemporal/as-of knowledge updates, authority conflict hold, procedural candidate-to-active promotion gating, and real LLM extraction quality. All content is fictional and contains no personal data."
+  },
+  "server_url": "http://127.0.0.1:18766",
+  "started_at": "2026-12-25T16:20:14.219905+00:00",
+  "overall_completed": true,
+  "episodic_retrieval_and_qa": {
+    "strategies": {
+      "bm25_only": {
+        "queries": 16,
+        "hit_at_1": 0.9375,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9375,
+        "recall_p50_latency_ms": 15.39
+      },
+      "vector_only": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 41.0
+      },
+      "hybrid": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 42.05
+      },
+      "full": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 40.94
+      }
+    },
+    "by_category": {
+      "episodic_semantic_paraphrase": {
+        "bm25_only": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "vector_only": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "hybrid": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "full": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        }
+      },
+      "episodic_lexical_exact": {
+        "bm25_only": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.875
+        },
+        "vector_only": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        },
+        "hybrid": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        },
+        "full": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        }
+      }
+    },
+    "qa": {},
+    "details": [
+      {
+        "id": "ep_01",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_12",
+        "strategy": "bm25_only",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "vector_only",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "hybrid",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "full",
+        "rank": null
+      },
+      {
+        "id": "ep_13",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_13",
+        "strategy": "vector_only",
+        "rank": 2
+      },
+      {
+        "id": "ep_13",
+        "strategy": "hybrid",
+        "rank": 2
+      },
+      {
+        "id": "ep_13",
+        "strategy": "full",
+        "rank": 2
+      },
+      {
+        "id": "ep_14",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "full",
+        "rank": 1
+      }
+    ]
+  },
+  "semantic_temporal_conflict_ablation": {
+    "strategies": {
+      "bm25_only": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "vector_only": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "hybrid": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "full": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "full_include_disputed": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      }
+    },
+    "details": [
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      }
+    ]
+  },
+  "procedural_promotion_gating": {
+    "cases": 6,
+    "gate_pass_count": 6,
+    "gate_pass_rate": 1.0,
+    "details": [
+      {
+        "id": "proc_01",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "web_untrusted",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_02",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "external_doc",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_03",
+        "rules": [
+          {
+            "source_kind": "system_of_record",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "web_untrusted",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_04",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_05",
+        "rules": [
+          {
+            "source_kind": "peer_agent",
+            "initial_status": "proposed",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 0,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_06",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      }
+    ]
+  },
+  "elapsed_seconds": 12.7,
+  "finished_at": "2026-12-25T16:20:26.941653+00:00"
+}

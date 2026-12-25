@@ -28,6 +28,21 @@ pub fn store_config_for(cfg: &MemTraceConfig) -> StoreConfig {
     scfg
 }
 
+pub fn is_loopback_http_url(base: &str) -> bool {
+    match reqwest::Url::parse(base) {
+        Ok(u) => matches!(u.host_str(), Some("127.0.0.1" | "localhost" | "::1" | "[::1]")),
+        Err(_) => false,
+    }
+}
+
+pub fn openai_profile_id_for_model(model: &str) -> String {
+    let mut slug: String = model.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '-' }).collect();
+    if slug.len() > 48 {
+        slug = slug[slug.len() - 48..].to_string();
+    }
+    format!("emb-{}", slug.trim_matches('-'))
+}
+
 pub fn transfer_config_for(cfg: &MemTraceConfig) -> TransferConfig {
     let mut pinned = cfg.pinned_signer_key_ids.clone();
     for pem in &cfg.trusted_public_keys_pem {
@@ -63,14 +78,16 @@ pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, ru
     }
 
     let embedder: Arc<dyn EmbeddingProvider> = if let Some(base) = &cfg.embedding_base_url {
-        if !cfg.data_residency_local_only || base.contains("127.0.0.1") || base.contains("localhost") {
+        if !cfg.data_residency_local_only || is_loopback_http_url(base) {
+            let model = cfg.embedding_model.clone().unwrap_or_else(|| "text-embedding-3-large".into());
+            let profile_id = cfg.embedding_profile_id.clone().unwrap_or_else(|| openai_profile_id_for_model(&model));
             Arc::new(OpenAiEmbeddingProvider::new(
                 base.clone(),
                 cfg.embedding_api_key.clone(),
-                cfg.embedding_model.clone().unwrap_or_else(|| "text-embedding-3-large".into()),
-                cfg.embedding_model.clone().unwrap_or_else(|| "local-default".into()),
+                model.clone(),
+                model,
                 1024,
-                "emb-openai-1024",
+                &profile_id,
             ))
         } else {
             Arc::new(LocalFeatureHashEmbedder::default())
@@ -79,9 +96,10 @@ pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, ru
         Arc::new(LocalFeatureHashEmbedder::default())
     };
 
-    let llm: Arc<dyn LlmExtractor> = match (&cfg.llm_base_url, &cfg.llm_model) {
-        (Some(base), Some(model)) if !cfg.data_residency_local_only => {
-            Arc::new(OpenAiCompatibleExtractor::new(base.clone(), cfg.llm_api_key.clone(), model.clone()))
+    let llm: Arc<dyn LlmExtractor> = match &cfg.llm_base_url {
+        Some(base) if !cfg.data_residency_local_only || is_loopback_http_url(base) => {
+            let model = cfg.llm_model.clone().unwrap_or_else(|| "local-model".into());
+            Arc::new(OpenAiCompatibleExtractor::new(base.clone(), cfg.llm_api_key.clone(), model))
         }
         _ => Arc::new(OfflineHeuristicExtractor),
     };
@@ -89,6 +107,7 @@ pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, ru
     let ecfg = EngineConfig {
         public_base_url: cfg.public_base_url.clone(),
         extracted_wait_ms: cfg.extracted_wait_ms,
+        job_lease_seconds: cfg.job_lease_seconds,
         data_residency_local_only: cfg.data_residency_local_only,
         default_tenant_id: cfg.default_tenant_id,
         hnsw_ef_search: cfg.hnsw_ef_search,

@@ -1,0 +1,1559 @@
+{
+  "suite": "MemTrace Chinese long-term memory benchmark (ablation + LLM extraction + QA)",
+  "label": "bge-m3-int8 + local Qwen2.5-3B extraction & QA",
+  "dataset_meta": {
+    "name": "MemTrace Chinese Long-Term Memory Benchmark",
+    "version": "1.0.0",
+    "language": "zh-CN",
+    "is_public_academic_benchmark": false,
+    "description": "Self-authored synthetic Chinese engineering benchmark. Covers paraphrase vs lexical episodic recall, bitemporal/as-of knowledge updates, authority conflict hold, procedural candidate-to-active promotion gating, and real LLM extraction quality. All content is fictional and contains no personal data."
+  },
+  "server_url": "http://127.0.0.1:18769",
+  "started_at": "2026-12-25T16:23:59.264337+00:00",
+  "overall_completed": true,
+  "episodic_retrieval_and_qa": {
+    "strategies": {
+      "bm25_only": {
+        "queries": 16,
+        "hit_at_1": 0.9375,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9375,
+        "recall_p50_latency_ms": 14.08
+      },
+      "vector_only": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 40.41
+      },
+      "hybrid": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 41.97
+      },
+      "full": {
+        "queries": 16,
+        "hit_at_1": 0.875,
+        "recall_at_5": 0.9375,
+        "recall_at_10": 0.9375,
+        "mrr_at_20": 0.9062,
+        "recall_p50_latency_ms": 40.93
+      }
+    },
+    "by_category": {
+      "episodic_semantic_paraphrase": {
+        "bm25_only": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "vector_only": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "hybrid": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        },
+        "full": {
+          "recall_at_5": 1.0,
+          "mrr_at_20": 1.0
+        }
+      },
+      "episodic_lexical_exact": {
+        "bm25_only": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.875
+        },
+        "vector_only": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        },
+        "hybrid": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        },
+        "full": {
+          "recall_at_5": 0.875,
+          "mrr_at_20": 0.8125
+        }
+      }
+    },
+    "qa": {
+      "no_memory": {
+        "questions": 16,
+        "gold_accuracy": 0.0,
+        "mean_char_f1": 0.0,
+        "samples": [
+          {
+            "id": "ep_01",
+            "gold": "云杉智造",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_02",
+            "gold": "低敏鸭肉口味",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_03",
+            "gold": "先摘除半数以内的灰度流量",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_04",
+            "gold": "负重深蹲蹲到底",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_05",
+            "gold": "物业费维持原价不涨",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_06",
+            "gold": "投屏盒子被客户防火墙拦截",
+            "answer": "记忆中没有",
+            "hit": false
+          }
+        ]
+      },
+      "bm25_only": {
+        "questions": 16,
+        "gold_accuracy": 0.5625,
+        "mean_char_f1": 0.5885,
+        "samples": [
+          {
+            "id": "ep_01",
+            "gold": "云杉智造",
+            "answer": "云杉智造",
+            "hit": true
+          },
+          {
+            "id": "ep_02",
+            "gold": "低敏鸭肉口味",
+            "answer": "三文鱼口味的猫粮",
+            "hit": false
+          },
+          {
+            "id": "ep_03",
+            "gold": "先摘除半数以内的灰度流量",
+            "answer": "夜间重启支付网关之前必须先摘除半数以内的灰度流量。",
+            "hit": true
+          },
+          {
+            "id": "ep_04",
+            "gold": "负重深蹲蹲到底",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_05",
+            "gold": "物业费维持原价不涨",
+            "answer": "物业费",
+            "hit": false
+          },
+          {
+            "id": "ep_06",
+            "gold": "投屏盒子被客户防火墙拦截",
+            "answer": "因为会议室的投屏盒子被防火墙拦了连不上内网。",
+            "hit": true
+          }
+        ]
+      },
+      "vector_only": {
+        "questions": 16,
+        "gold_accuracy": 0.625,
+        "mean_char_f1": 0.565,
+        "samples": [
+          {
+            "id": "ep_01",
+            "gold": "云杉智造",
+            "answer": "云杉智造",
+            "hit": true
+          },
+          {
+            "id": "ep_02",
+            "gold": "低敏鸭肉口味",
+            "answer": "低敏鸭肉配方的猫粮",
+            "hit": true
+          },
+          {
+            "id": "ep_03",
+            "gold": "先摘除半数以内的灰度流量",
+            "answer": "夜间重启支付网关之前必须先摘除半数以内的灰度流量。",
+            "hit": true
+          },
+          {
+            "id": "ep_04",
+            "gold": "负重深蹲蹲到底",
+            "answer": "记忆中没有",
+            "hit": false
+          },
+          {
+            "id": "ep_05",
+            "gold": "物业费维持原价不涨",
+            "answer": "物业费",
+            "hit": false
+          },
+          {
+            "id": "ep_06",
+            "gold": "投屏盒子被客户防火墙拦截",
+            "answer": "客户会议室的投屏盒子被防火墙拦了连不上内网，最后改用自带HDMI线接投影仪完成演示。",
+            "hit": true
+          }
+        ]
+      },
+      "hybrid": {
+        "questions": 16,
+        "gold_accuracy": 0.625,
+        "mean_char_f1": 0.542,
+        "samples": [
+          {
+            "id": "ep_01",
+            "gold": "云杉智造",
+            "answer": "云杉智造",
+            "hit": true
+          },
+          {
+            "id": "ep_02",
+            "gold": "低敏鸭肉口味",
+            "answer": "低敏鸭肉配方的猫粮",
+            "hit": true
+          },
+          {
+            "id": "ep_03",
+            "gold": "先摘除半数以内的灰度流量",
+            "answer": "夜间重启支付网关之前必须先摘除半数以内的灰度流量。",
+            "hit": true
+          },
+          {
+            "id": "ep_04",
+            "gold": "负重深蹲蹲到底",
+            "answer": "训练膝关节时要避免负重深蹲蹲到底的动作。",
+            "hit": true
+          },
+          {
+            "id": "ep_05",
+            "gold": "物业费维持原价不涨",
+            "answer": "物业费",
+            "hit": false
+          },
+          {
+            "id": "ep_06",
+            "gold": "投屏盒子被客户防火墙拦截",
+            "answer": "因为会议室的投屏盒子被防火墙拦了连不上内网",
+            "hit": true
+          }
+        ]
+      },
+      "full": {
+        "questions": 16,
+        "gold_accuracy": 0.6875,
+        "mean_char_f1": 0.6045,
+        "samples": [
+          {
+            "id": "ep_01",
+            "gold": "云杉智造",
+            "answer": "云杉智造",
+            "hit": true
+          },
+          {
+            "id": "ep_02",
+            "gold": "低敏鸭肉口味",
+            "answer": "低敏鸭肉配方的猫粮",
+            "hit": true
+          },
+          {
+            "id": "ep_03",
+            "gold": "先摘除半数以内的灰度流量",
+            "answer": "夜间重启支付网关之前必须先摘除半数以内的灰度流量。",
+            "hit": true
+          },
+          {
+            "id": "ep_04",
+            "gold": "负重深蹲蹲到底",
+            "answer": "训练膝关节时要避免负重深蹲蹲到底的动作。",
+            "hit": true
+          },
+          {
+            "id": "ep_05",
+            "gold": "物业费维持原价不涨",
+            "answer": "物业费",
+            "hit": false
+          },
+          {
+            "id": "ep_06",
+            "gold": "投屏盒子被客户防火墙拦截",
+            "answer": "因为会议室的投屏盒子被防火墙拦了连不上内网",
+            "hit": true
+          }
+        ]
+      }
+    },
+    "details": [
+      {
+        "id": "ep_01",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_01",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_02",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_03",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_04",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_05",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_06",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_07",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_08",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_09",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_10",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_11",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_12",
+        "strategy": "bm25_only",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "vector_only",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "hybrid",
+        "rank": null
+      },
+      {
+        "id": "ep_12",
+        "strategy": "full",
+        "rank": null
+      },
+      {
+        "id": "ep_13",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_13",
+        "strategy": "vector_only",
+        "rank": 2
+      },
+      {
+        "id": "ep_13",
+        "strategy": "hybrid",
+        "rank": 2
+      },
+      {
+        "id": "ep_13",
+        "strategy": "full",
+        "rank": 2
+      },
+      {
+        "id": "ep_14",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_14",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_15",
+        "strategy": "full",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "bm25_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "vector_only",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "hybrid",
+        "rank": 1
+      },
+      {
+        "id": "ep_16",
+        "strategy": "full",
+        "rank": 1
+      }
+    ]
+  },
+  "semantic_temporal_conflict_ablation": {
+    "strategies": {
+      "bm25_only": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "vector_only": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "hybrid": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "full": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      },
+      "full_include_disputed": {
+        "queries": 16,
+        "required_groups_hit_at_5": 1.0,
+        "stale_leak_rate_at_5_all_results": 0.0625,
+        "stale_leak_rate_at_5_active_results": 0.0
+      }
+    },
+    "details": [
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_01",
+        "qid": "sem_01_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_02",
+        "qid": "sem_02_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_03",
+        "qid": "sem_03_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_04",
+        "qid": "sem_04_asof",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_05",
+        "qid": "sem_05_both",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_06",
+        "qid": "sem_06_auth",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": true,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_asof1",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_07",
+        "qid": "sem_07_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_now",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_08",
+        "qid": "sem_08_past",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q1",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "bm25_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "vector_only",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "hybrid",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "full",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      },
+      {
+        "case": "sem_09",
+        "qid": "sem_09_q2",
+        "strategy": "full_include_disputed",
+        "hit": true,
+        "stale_leak": false,
+        "stale_leak_active_only": false
+      }
+    ]
+  },
+  "procedural_promotion_gating": {
+    "cases": 6,
+    "gate_pass_count": 6,
+    "gate_pass_rate": 1.0,
+    "details": [
+      {
+        "id": "proc_01",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "web_untrusted",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_02",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "external_doc",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_03",
+        "rules": [
+          {
+            "source_kind": "system_of_record",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          },
+          {
+            "source_kind": "web_untrusted",
+            "initial_status": "quarantined",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_04",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_05",
+        "rules": [
+          {
+            "source_kind": "peer_agent",
+            "initial_status": "proposed",
+            "approve": false,
+            "approve_ok": null
+          }
+        ],
+        "recall_result_count": 0,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      },
+      {
+        "id": "proc_06",
+        "rules": [
+          {
+            "source_kind": "user_direct",
+            "initial_status": "proposed",
+            "approve": true,
+            "approve_ok": true
+          }
+        ],
+        "recall_result_count": 1,
+        "expected_active_rule_present": true,
+        "forbidden_unapproved_or_quarantined_absent": true,
+        "case_gate_pass": true,
+        "procedure_match_tool_count": 1
+      }
+    ]
+  },
+  "llm_extraction_vs_raw": {
+    "cases": 8,
+    "raw_episodes_semantic_view_hit_rate": 0.0,
+    "llm_extracted_semantic_view_hit_rate": 1.0,
+    "llm_extracted_semantic_view_hit_rate_include_disputed": 1.0,
+    "mean_facts_per_case": 4.0,
+    "mean_extracted_episode_latency_ms": 216.3,
+    "overall_quote_span_grounding_rate": 0.8824,
+    "all_extract_jobs_succeeded": true,
+    "all_remember_calls_without_warnings": true,
+    "details": [
+      {
+        "id": "ext_01",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 173.58,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 2,
+        "quote_span_grounding_rate": 0.6667,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_02",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 182.36,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 1,
+        "quote_span_grounding_rate": 0.3333,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_03",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 3,
+        "remember_total_ms": 173.73,
+        "warnings": null,
+        "evidence_links_total": 3,
+        "evidence_links_with_exact_span": 3,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_04",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 184.13,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_05",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 193.17,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 3,
+        "quote_span_grounding_rate": 0.75,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_06",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 237.67,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_07",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 4,
+        "remember_total_ms": 220.16,
+        "warnings": null,
+        "evidence_links_total": 4,
+        "evidence_links_with_exact_span": 4,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      },
+      {
+        "id": "ext_08",
+        "raw_semantic_hit": false,
+        "extracted_semantic_hit": true,
+        "extracted_semantic_hit_include_disputed": true,
+        "facts_extracted": 7,
+        "remember_total_ms": 365.62,
+        "warnings": null,
+        "evidence_links_total": 9,
+        "evidence_links_with_exact_span": 9,
+        "quote_span_grounding_rate": 1.0,
+        "extract_job_statuses": {
+          "succeeded": 1
+        }
+      }
+    ]
+  },
+  "elapsed_seconds": 96.1,
+  "finished_at": "2026-12-25T16:25:35.379159+00:00"
+}

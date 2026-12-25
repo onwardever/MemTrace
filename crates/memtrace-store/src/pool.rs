@@ -5,7 +5,7 @@ use std::time::Duration;
 use memtrace_core::signing::{hex_lower, verify_hmac_ticket};
 use rand_core::{OsRng, RngCore};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{PgConnection, PgPool, Row};
+use sqlx::{Connection, PgConnection, PgPool, Row};
 use uuid::Uuid;
 
 use crate::authz::AuthContext;
@@ -62,25 +62,10 @@ impl Store {
                     Ok(())
                 })
             })
-            .connect_with(admin_opts)
+            .connect_with(admin_opts.clone())
             .await?;
 
-        let ks_exists: bool = sqlx::query_scalar("SELECT to_regclass('memtrace_private.key_store') IS NOT NULL")
-            .fetch_one(&admin_pool)
-            .await
-            .unwrap_or(false);
-        if !ks_exists {
-            run_migrations(&admin_pool).await?;
-        }
-
-        let mut role_tx = admin_pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(1295986767)")
-            .execute(&mut *role_tx)
-            .await?;
-        sqlx::raw_sql("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_app') THEN CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_migrator') THEN CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS; END IF; END $$;")
-            .execute(&mut *role_tx)
-            .await?;
-        role_tx.commit().await?;
+        ensure_roles_and_migrations(&admin_pool, &admin_opts).await?;
 
         let hmac_key = match &config.hmac_key_hex {
             Some(h) => hex_decode(h)?,
@@ -178,6 +163,68 @@ impl Store {
     pub fn hmac_key_hex(&self) -> String {
         hex_lower(&self.ticket_key)
     }
+}
+
+async fn ensure_roles_and_migrations(admin_pool: &PgPool, admin_opts: &PgConnectOptions) -> SResult<()> {
+    // PG advisory lock tags include dbid: locks taken in different databases do not exclude each other.
+    // Lock in the shared maintenance database `postgres` via a dedicated session-level lock so callers
+    // connecting to distinct fresh databases on the same cluster mutually exclude during role creation and migrations.
+    let maint_opts = admin_opts.clone().database("postgres");
+    let mut last_err: Option<StoreError> = None;
+    for attempt in 0..5u32 {
+        let mut conn = match PgConnection::connect_with(&maint_opts).await {
+            Ok(c) => c,
+            Err(_) => match PgConnection::connect_with(admin_opts).await {
+                Ok(c) => c,
+                Err(e) => {
+                    last_err = Some(StoreError::from(e));
+                    tokio::time::sleep(Duration::from_millis(80 * (attempt as u64 + 1))).await;
+                    continue;
+                }
+            },
+        };
+        let lock_setup = async {
+            sqlx::query("SET lock_timeout = '120s'").execute(&mut conn).await?;
+            sqlx::query("SET statement_timeout = '600s'").execute(&mut conn).await?;
+            sqlx::query("SELECT pg_advisory_lock(1295986767)").execute(&mut conn).await?;
+            Ok::<(), StoreError>(())
+        }
+        .await;
+        if let Err(e) = lock_setup {
+            let _ = conn.close().await;
+            last_err = Some(e);
+            tokio::time::sleep(Duration::from_millis(80 * (attempt as u64 + 1))).await;
+            continue;
+        }
+
+        // CREATE ROLE is transactional: commit roles in autocommit on this dedicated connection BEFORE running
+        // migrations on admin_pool so other sessions see the committed roles and skip CREATE ROLE in 0001.
+        let role_res = sqlx::raw_sql("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_app') THEN CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_migrator') THEN CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS; END IF; END $$;")
+            .execute(&mut conn)
+            .await;
+        let mig_res = match role_res {
+            Ok(_) => run_migrations(admin_pool).await.map(|_| ()),
+            Err(e) => Err(StoreError::from(e)),
+        };
+        let _ = sqlx::query("SELECT pg_advisory_unlock(1295986767)").execute(&mut conn).await;
+        let _ = conn.close().await;
+
+        match mig_res {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                let conflict_race = e.code == "MTX-ALREADY-EXISTS"
+                    || e.message.contains("(23505)")
+                    || e.message.contains("(40P01)")
+                    || e.message.contains("(40001)");
+                last_err = Some(e);
+                if !conflict_race || attempt >= 4 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100 * (attempt as u64 + 1))).await;
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| StoreError::internal("failed to initialize roles/migrations")))
 }
 
 async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {

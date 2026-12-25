@@ -1,0 +1,1266 @@
+{
+  "meta": {
+    "name": "MemTrace Chinese Long-Term Memory Benchmark",
+    "version": "1.0.0",
+    "language": "zh-CN",
+    "is_public_academic_benchmark": false,
+    "description": "Self-authored synthetic Chinese engineering benchmark. Covers paraphrase vs lexical episodic recall, bitemporal/as-of knowledge updates, authority conflict hold, procedural candidate-to-active promotion gating, and real LLM extraction quality. All content is fictional and contains no personal data."
+  },
+  "episodic_cases": [
+    {
+      "id": "ep_01",
+      "category": "episodic_semantic_paraphrase",
+      "query": "上次去苏州出差住宿开发票用的公司抬头叫什么",
+      "relevant_regex": "云杉智造",
+      "gold_answer": "云杉智造",
+      "ingest": [
+        {
+          "content": "出差去苏州驻场时住在平江路附近那家带院子的民宿，发票抬头开的是云杉智造，税号放在邮箱收藏夹里",
+          "reference_time": "2026-04-12T19:30:00Z"
+        },
+        {
+          "content": "公司楼下的瑞幸早上八点排队太长，后来改去街角便利店买美式咖啡",
+          "reference_time": "2026-04-13T08:10:00Z"
+        },
+        {
+          "content": "北京出差那次坐了早上七点半的高铁，途中把季度汇报PPT改完了两版",
+          "reference_time": "2026-05-06T11:20:00Z"
+        },
+        {
+          "content": "民宿老板娘送了两盒碧螺春茶叶，说秋天再来苏州可以住她家新装修的复式房间",
+          "reference_time": "2026-04-14T20:05:00Z"
+        },
+        {
+          "content": "财务提醒差旅报销单必须在回来后十个工作日内提交，逾期要走特批流程",
+          "reference_time": "2026-04-16T14:00:00Z"
+        },
+        {
+          "content": "周末去上海看展，门票是提前预约的电子票，场馆不允许带自拍杆进去",
+          "reference_time": "2026-05-17T15:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_02",
+      "category": "episodic_semantic_paraphrase",
+      "query": "猫咪肠胃不适时医生让换成什么口味的猫粮",
+      "relevant_regex": "低敏鸭肉配方",
+      "gold_answer": "低敏鸭肉口味",
+      "ingest": [
+        {
+          "content": "家里橘猫最近换粮后开始软便，兽医建议先停掉三文鱼口味改喂低敏鸭肉配方的猫粮观察两周",
+          "reference_time": "2026-03-08T10:00:00Z"
+        },
+        {
+          "content": "猫砂盆放在阳台通风的位置，每周彻底清洗一次并更换全部猫砂",
+          "reference_time": "2026-03-09T18:00:00Z"
+        },
+        {
+          "content": "宠物医院就在小区东门外面那家24小时诊所，晚上急诊挂号费比白天贵五十块",
+          "reference_time": "2026-03-10T22:15:00Z"
+        },
+        {
+          "content": "同事说他家金毛一到夏天就容易皮肤痒，需要定期做体外驱虫",
+          "reference_time": "2026-03-11T12:30:00Z"
+        },
+        {
+          "content": "给猫买了新的陶瓷饮水机和几个剑麻猫抓板，放在客厅沙发旁边它很喜欢抓",
+          "reference_time": "2026-03-15T16:45:00Z"
+        },
+        {
+          "content": "上次猫咪体检体重是四点六公斤，医生说肌肉量不错但要控制零食量",
+          "reference_time": "2026-02-20T09:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_03",
+      "category": "episodic_semantic_paraphrase",
+      "query": "夜间重启支付网关之前对灰度流量有什么限制要求",
+      "relevant_regex": "半数以内的灰度流量",
+      "gold_answer": "先摘除半数以内的灰度流量",
+      "ingest": [
+        {
+          "content": "运维值班手册规定核心支付网关在夜间低峰期重启前必须先摘除半数以内的灰度流量，观察五分钟无报错再全量",
+          "reference_time": "2026-06-01T02:10:00Z"
+        },
+        {
+          "content": "数据库慢查询告警阈值设为平均响应时间超过八百毫秒，持续三分钟才触发企业微信通知",
+          "reference_time": "2026-06-02T11:00:00Z"
+        },
+        {
+          "content": "机房空调巡检由基础设施团队每周三下午负责，不用应用研发同事跟进",
+          "reference_time": "2026-06-03T15:30:00Z"
+        },
+        {
+          "content": "昨晚批处理任务跑了四十分钟，比平时慢了五分钟，但结果校验全部一致没有脏数据",
+          "reference_time": "2026-06-04T06:20:00Z"
+        },
+        {
+          "content": "网关版本回滚镜像放在内部Harbor仓库的release命名空间下，标签以stable-开头",
+          "reference_time": "2026-06-05T19:40:00Z"
+        },
+        {
+          "content": "新同事入职第一周需要开通VPN、代码仓库权限和监控只读账号三个系统",
+          "reference_time": "2026-06-06T09:15:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_04",
+      "category": "episodic_semantic_paraphrase",
+      "query": "某人训练膝关节时私教叮嘱要避免哪个动作",
+      "relevant_regex": "负重深蹲蹲到底",
+      "gold_answer": "负重深蹲蹲到底",
+      "ingest": [
+        {
+          "content": "康复私教叮嘱我左膝盖半月板恢复期间千万不要做负重深蹲蹲到底的动作，可以练坐姿腿屈伸的小重量版本",
+          "reference_time": "2026-05-20T20:00:00Z"
+        },
+        {
+          "content": "健身房年卡续费打八折的活动月底截止，前台说老会员可以直接线上转账续期",
+          "reference_time": "2026-05-21T19:00:00Z"
+        },
+        {
+          "content": "游泳馆的储物柜需要自备密码锁，手环只负责进闸机不能开柜门",
+          "reference_time": "2026-05-22T07:50:00Z"
+        },
+        {
+          "content": "这周跑步计划改成三次五公里慢跑，配速控制在六分半左右不追求速度",
+          "reference_time": "2026-05-24T06:30:00Z"
+        },
+        {
+          "content": "朋友推荐在家练核心可以用弹力带做抗旋转训练，对腰椎压力比较小",
+          "reference_time": "2026-05-25T21:10:00Z"
+        },
+        {
+          "content": "体测报告显示体脂率比半年前降了两个百分点，但肌肉量基本没变",
+          "reference_time": "2026-05-26T18:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_05",
+      "category": "episodic_semantic_paraphrase",
+      "query": "房东说续租时哪项费用不涨价",
+      "relevant_regex": "物业费维持原样不涨",
+      "gold_answer": "物业费维持原价不涨",
+      "ingest": [
+        {
+          "content": "房东微信里说房子到期续租一年房租涨两百块，但物业费维持原样不涨，取暖费还是按市政标准收",
+          "reference_time": "2026-07-02T13:20:00Z"
+        },
+        {
+          "content": "小区附近新开了家菜市场，早上七点前蔬菜最新鲜，走路过去大概十二分钟",
+          "reference_time": "2026-07-03T07:05:00Z"
+        },
+        {
+          "content": "客厅空调遥控器电池没电了，换了南孚七号电池后恢复正常制冷",
+          "reference_time": "2026-07-04T21:30:00Z"
+        },
+        {
+          "content": "楼下停车位月租涨到了三百五，不过业主第一辆车可以申请折扣价",
+          "reference_time": "2026-07-05T12:00:00Z"
+        },
+        {
+          "content": "阳台窗帘轨道有一侧滑轮卡住了，周末打算去五金店买几个通用滑轮换上",
+          "reference_time": "2026-07-06T10:10:00Z"
+        },
+        {
+          "content": "邻居装修说是九月中旬就结束，施工时间只在工作日上午九点到下午五点",
+          "reference_time": "2026-07-08T08:40:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_06",
+      "category": "episodic_semantic_paraphrase",
+      "query": "客户演示时为什么临时放弃了无线投屏方案",
+      "relevant_regex": "投屏盒子被防火墙拦了",
+      "gold_answer": "投屏盒子被客户防火墙拦截",
+      "ingest": [
+        {
+          "content": "给制造业客户做产品演示那天，会议室的投屏盒子被防火墙拦了连不上内网，最后改用自带HDMI线接投影仪完成演示",
+          "reference_time": "2026-08-11T15:30:00Z"
+        },
+        {
+          "content": "客户会议室的茶歇准备得很丰盛，有手冲咖啡和几种低糖点心",
+          "reference_time": "2026-08-11T14:50:00Z"
+        },
+        {
+          "content": "客户那边IT负责人姓赵，喜欢讨论私有化部署的硬件配置和运维成本",
+          "reference_time": "2026-08-12T10:00:00Z"
+        },
+        {
+          "content": "回程飞机因为雷雨延误了两个半小时，在机场休息室把会议纪要整理好了",
+          "reference_time": "2026-08-12T19:20:00Z"
+        },
+        {
+          "content": "下次去客户现场要提前三天把演示电脑MAC地址报给对方网络部门加白名单",
+          "reference_time": "2026-08-13T09:00:00Z"
+        },
+        {
+          "content": "演示用的测试数据集脱敏脚本在内部Git仓库tools目录下，使用前再确认一遍",
+          "reference_time": "2026-08-13T16:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_07",
+      "category": "episodic_semantic_paraphrase",
+      "query": "婚礼请柬上新娘名字的正确写法是哪个",
+      "relevant_regex": "苏婉清",
+      "gold_answer": "苏婉清",
+      "ingest": [
+        {
+          "content": "表哥婚礼请柬印刷店打样把新娘名字印错了一个字，新娘正确姓名是苏婉清，温柔的婉清水的清，已经让店里连夜重印",
+          "reference_time": "2026-09-01T20:15:00Z"
+        },
+        {
+          "content": "婚礼酒店订在玄武湖边上的宴会厅，桌数暂定十八桌，备两桌以防临时加人",
+          "reference_time": "2026-09-02T11:00:00Z"
+        },
+        {
+          "content": "伴手礼选了本地老字号的手工桂花糕和一盒定制喜糖，每份控制在六十块预算内",
+          "reference_time": "2026-09-03T16:30:00Z"
+        },
+        {
+          "content": "婚车车队头车租的黑色轿车，司机要求早上六点前到新郎家楼下集合",
+          "reference_time": "2026-09-04T08:20:00Z"
+        },
+        {
+          "content": "司仪建议誓词控制在三分钟以内，太长宾客容易听累影响后面上菜节奏",
+          "reference_time": "2026-09-05T21:00:00Z"
+        },
+        {
+          "content": "父母说婚礼当天家里长辈座位要靠前排且离舞台音响远一点，免得吵得耳朵不舒服",
+          "reference_time": "2026-09-06T14:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_08",
+      "category": "episodic_semantic_paraphrase",
+      "query": "书房那台相机电池充电时绿灯闪代表什么含义",
+      "relevant_regex": "绿灯闪烁是接触不良",
+      "gold_answer": "接触不良，需重新插拔电池",
+      "ingest": [
+        {
+          "content": "研究了半天说明书才发现索尼那台旧相机原装充电器绿灯闪烁不是充满，绿灯闪烁是接触不良，要把电池弹簧片擦干净重新卡紧",
+          "reference_time": "2026-10-05T17:40:00Z"
+        },
+        {
+          "content": "书房书架第三层放着相机说明书和一张没拆封的存储卡，卡是128GB的",
+          "reference_time": "2026-10-06T20:00:00Z"
+        },
+        {
+          "content": "镜头前面UV镜有指纹，用气吹吹掉灰以后再用镜头纸从中间往外擦才不留印",
+          "reference_time": "2026-10-07T15:10:00Z"
+        },
+        {
+          "content": "月底打算去郊区拍银杏，听说十一月中旬叶子黄得最透，具体还要看气温",
+          "reference_time": "2026-10-08T11:30:00Z"
+        },
+        {
+          "content": "三脚架云台快装板螺丝有点松，带相机出门前要检查拧紧免得相机滑落",
+          "reference_time": "2026-10-09T19:25:00Z"
+        },
+        {
+          "content": "修图软件Lightroom的预设文件夹路径在偏好设置里可以打开，备份到了移动硬盘",
+          "reference_time": "2026-10-10T22:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_09",
+      "category": "episodic_lexical_exact",
+      "query": "代号FD-207报错的解决密钥口令是什么",
+      "relevant_regex": "密钥口令是KITE-8842",
+      "gold_answer": "KITE-8842",
+      "ingest": [
+        {
+          "content": "联调环境代号FD-207接口报签名校验失败，最后查到密钥口令是KITE-8842，需要全大写且不带末尾空格",
+          "reference_time": "2026-11-01T10:05:00Z"
+        },
+        {
+          "content": "测试环境数据库连接池上限改成八十之后，高峰期连接拒绝报错消失了",
+          "reference_time": "2026-11-01T14:00:00Z"
+        },
+        {
+          "content": "接口文档版本v2.3里新增了两个可选字段，老客户端不升级也能兼容调用",
+          "reference_time": "2026-11-02T09:30:00Z"
+        },
+        {
+          "content": "测试同学反馈FD-205超时问题是因为Mock服务响应延迟设置成了一万毫秒",
+          "reference_time": "2026-11-02T16:40:00Z"
+        },
+        {
+          "content": "生产网关限流策略是每秒一千二百次请求，突发令牌桶容量设为两千",
+          "reference_time": "2026-11-03T11:15:00Z"
+        },
+        {
+          "content": "日志脱敏组件把手机号中间四位替换成星号后，排查问题只能通过用户ID检索了",
+          "reference_time": "2026-11-03T18:50:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_10",
+      "category": "episodic_lexical_exact",
+      "query": "CR-9041工单的负责人工号是多少",
+      "relevant_regex": "负责人工号T-317",
+      "gold_answer": "工号T-317",
+      "ingest": [
+        {
+          "content": "CR-9041工单由李工接手处理，负责人工号T-317，预计周五下班前给出根因分析报告",
+          "reference_time": "2026-11-10T09:20:00Z"
+        },
+        {
+          "content": "工单系统升级后旧链接会自动跳转到新域名，书签里的筛选条件需要重新保存",
+          "reference_time": "2026-11-10T13:40:00Z"
+        },
+        {
+          "content": "CR-9038是重复创建的工单，已经合并到CR-9040里关闭掉了",
+          "reference_time": "2026-11-10T15:05:00Z"
+        },
+        {
+          "content": "客服一线坐席的排班表贴在部门公告栏，夜班补贴从十一点后算",
+          "reference_time": "2026-11-11T10:00:00Z"
+        },
+        {
+          "content": "SLA考核口径改成按工作小时统计，周末和非工作时间不计入响应超时",
+          "reference_time": "2026-11-11T17:20:00Z"
+        },
+        {
+          "content": "周会纪要模板里新增了一栏记录上周未关闭工单的责任人与阻塞原因",
+          "reference_time": "2026-11-12T11:45:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_11",
+      "category": "episodic_lexical_exact",
+      "query": "项目蓝鸢计划的预算是多少万元",
+      "relevant_regex": "总预算核定为八百六十万元",
+      "gold_answer": "八百六十万元",
+      "ingest": [
+        {
+          "content": "项目蓝鸢计划经过两轮评审后总预算核定为八百六十万元，其中硬件采购占比不能超过四成",
+          "reference_time": "2026-09-15T14:00:00Z"
+        },
+        {
+          "content": "项目红枫计划的启动会定在下周二上午，会议室还没最终确认",
+          "reference_time": "2026-09-16T09:00:00Z"
+        },
+        {
+          "content": "财务共享中心要求超过五万元的单笔采购必须三家供应商比价并附盖章报价单",
+          "reference_time": "2026-09-17T11:30:00Z"
+        },
+        {
+          "content": "蓝鸢计划的风险登记册里有十七条风险，最高等级的是芯片交期可能延误四周",
+          "reference_time": "2026-09-18T16:20:00Z"
+        },
+        {
+          "content": "行政部说第四季度团建预算人均三百元，部门可以自行组织短途活动",
+          "reference_time": "2026-09-19T13:10:00Z"
+        },
+        {
+          "content": "研发效能看板上周代码评审平均等待时间降到了三小时以内",
+          "reference_time": "2026-09-20T10:50:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_12",
+      "category": "episodic_lexical_exact",
+      "query": "接口文档Z-88的鉴权方式改成了哪一种",
+      "relevant_regex": "改为RS256非对称验签",
+      "gold_answer": "RS256非对称验签",
+      "ingest": [
+        {
+          "content": "接口文档Z-88的鉴权方式改成了RS256非对称验签，公钥通过/.well-known/jwks.json地址发布",
+          "reference_time": "2026-10-20T10:00:00Z"
+        },
+        {
+          "content": "内部Wiki上关于Z-55的旧鉴权说明还没删，注意别看到缓存旧页面误导新同事",
+          "reference_time": "2026-10-20T14:30:00Z"
+        },
+        {
+          "content": "安全组要求所有测试域名也强制跳HTTPS，不再放行明文HTTP访问",
+          "reference_time": "2026-10-21T09:15:00Z"
+        },
+        {
+          "content": "SDK示例代码里增加了超时重试参数说明，默认超时十五秒最多重试两次",
+          "reference_time": "2026-10-21T16:40:00Z"
+        },
+        {
+          "content": "鉴权服务压测单机每秒处理八千次验签，CPU占用峰值百分之六十五",
+          "reference_time": "2026-10-22T11:10:00Z"
+        },
+        {
+          "content": "开发自测Token有效期设为一小时，正式环境refresh token有效期三十天",
+          "reference_time": "2026-10-22T19:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_13",
+      "category": "episodic_lexical_exact",
+      "query": "设备SN-7731的固件版本升级到哪个版本",
+      "relevant_regex": "固件刷到V4.2.7",
+      "gold_answer": "V4.2.7",
+      "ingest": [
+        {
+          "content": "现场那台编号SN-7731的边缘采集器已经离线升级，固件刷到V4.2.7，升级后采样间隔恢复为一秒一次",
+          "reference_time": "2026-11-18T15:20:00Z"
+        },
+        {
+          "content": "仓库里备用的SN-7730还没拆箱，标签上写的出厂固件是V4.1.0",
+          "reference_time": "2026-11-18T16:00:00Z"
+        },
+        {
+          "content": "采集器电源指示灯变黄说明PoE供电功率不足，需要换支持802.3at的交换机端口",
+          "reference_time": "2026-11-19T09:40:00Z"
+        },
+        {
+          "content": "设备铭牌贴纸不耐高温，车间高温区建议改用激光打标金属铭牌",
+          "reference_time": "2026-11-19T14:10:00Z"
+        },
+        {
+          "content": "固件升级包哈希值附在发布邮件正文里，刷机前务必核对SHA256一致性",
+          "reference_time": "2026-11-20T10:30:00Z"
+        },
+        {
+          "content": "现场工程师反映机柜空间太窄，需要配直角弯头网线才能关上机柜门",
+          "reference_time": "2026-11-20T17:50:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_14",
+      "category": "episodic_lexical_exact",
+      "query": "航线ZH-618的起飞时间是几点",
+      "relevant_regex": "起飞时间改为13点45分",
+      "gold_answer": "13点45分",
+      "ingest": [
+        {
+          "content": "航司短信通知航线ZH-618起飞时间改为13点45分，登机口还是B22，建议提前两小时到机场",
+          "reference_time": "2026-12-01T08:00:00Z"
+        },
+        {
+          "content": "回程机票买的是早上七点十五分的早班机，打车去机场要五十分钟左右",
+          "reference_time": "2026-12-01T12:00:00Z"
+        },
+        {
+          "content": "机场贵宾厅在安检后左手边上二楼，出示龙腾卡可以进去休息两小时",
+          "reference_time": "2026-12-01T18:20:00Z"
+        },
+        {
+          "content": "行李直挂柜台说超过二十公斤的箱子要收逾重费，提前在网上买行李额便宜一半",
+          "reference_time": "2026-12-02T09:10:00Z"
+        },
+        {
+          "content": "天气预报说目的地当晚零下三度，记得把厚羽绒服放在随身背包里方便下飞机就穿",
+          "reference_time": "2026-12-02T20:00:00Z"
+        },
+        {
+          "content": "酒店接机班车最后一班是晚上十点二十从T2航站楼出发，过了点只能坐地铁",
+          "reference_time": "2026-12-02T22:15:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_15",
+      "category": "episodic_lexical_exact",
+      "query": "秘密代号雪松-9的会合暗号后半句是什么",
+      "relevant_regex": "暗号后半句是灯塔照旧亮",
+      "gold_answer": "灯塔照旧亮",
+      "ingest": [
+        {
+          "content": "读书会角色扮演游戏里秘密代号雪松-9的接头暗号后半句是灯塔照旧亮，前半句是海雾初散时",
+          "reference_time": "2026-12-05T19:00:00Z"
+        },
+        {
+          "content": "剧本杀店预约的是周六下午两点那场城限本，整车六个人刚好满员不用拼车",
+          "reference_time": "2026-12-05T20:30:00Z"
+        },
+        {
+          "content": "桌游柜里新买了一盒璀璨宝石对决版，周末双人局可以玩这个规则简单",
+          "reference_time": "2026-12-06T15:10:00Z"
+        },
+        {
+          "content": "桌游店老板说卡牌保护套买66乘92毫米的尺寸最合适，别买成标准扑克牌尺寸",
+          "reference_time": "2026-12-07T12:40:00Z"
+        },
+        {
+          "content": "上次聚会落下的两本规则书放在前台抽屉里，下次过去记得带回来",
+          "reference_time": "2026-12-07T21:00:00Z"
+        },
+        {
+          "content": "角色卡技能点分配表在群里共享文档第二页，开始前先把自己的点数加好",
+          "reference_time": "2026-12-08T10:00:00Z"
+        }
+      ]
+    },
+    {
+      "id": "ep_16",
+      "category": "episodic_lexical_exact",
+      "query": "保险保单PA-556的有效截止日期是哪天",
+      "relevant_regex": "有效期截止到2027年11月30日",
+      "gold_answer": "2027年11月30日",
+      "ingest": [
+        {
+          "content": "刚收到保险公司短信，家庭财产险保单PA-556续保成功，有效期截止到2027年11月30日，保费一千二百八十元",
+          "reference_time": "2026-11-25T09:40:00Z"
+        },
+        {
+          "content": "车险下个月十五号到期，保险公司客户经理打电话报价比去年便宜了三百块",
+          "reference_time": "2026-11-25T14:00:00Z"
+        },
+        {
+          "content": "体检报告里有几项箭头偏高，医生说主要是近期熬夜多，建议三个月后复查血脂",
+          "reference_time": "2026-11-26T11:20:00Z"
+        },
+        {
+          "content": "医保电子凭证可以直接在国家医保服务平台App里激活，去药店买药扫码就能用",
+          "reference_time": "2026-11-27T16:30:00Z"
+        },
+        {
+          "content": "家里燃气保险是随燃气费一起代扣的，每年六十块包含燃气管道维修责任",
+          "reference_time": "2026-11-28T19:00:00Z"
+        },
+        {
+          "content": "保险公司客服电话是955开头的短号，非工作日晚上也可以自助查保单状态",
+          "reference_time": "2026-11-29T10:15:00Z"
+        }
+      ]
+    }
+  ],
+  "semantic_cases": [
+    {
+      "id": "sem_01",
+      "subject_name": "陈晨",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "lives_in_city",
+          "object_value": "北京",
+          "valid_from": "2025-03-01T08:00:00Z",
+          "content": "陈晨常住城市是北京",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "lives_in_city",
+          "object_value": "成都",
+          "valid_from": "2026-09-01T00:00:00Z",
+          "content": "陈晨自2026年9月起常住成都"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_01_now",
+          "query": "陈晨现在常住哪座城市",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "成都"
+            ]
+          ],
+          "stale_patterns": [
+            "北京"
+          ],
+          "gold_answer": "成都"
+        },
+        {
+          "id": "sem_01_asof",
+          "query": "陈晨在2025年常住哪里",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2025-06-01T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "北京"
+            ]
+          ],
+          "stale_patterns": [
+            "成都"
+          ],
+          "gold_answer": "北京",
+          "use_known_at": true
+        }
+      ]
+    },
+    {
+      "id": "sem_02",
+      "subject_name": "林晓",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "works_at",
+          "object_value": "星辰数据",
+          "valid_from": "2025-05-01T00:00:00Z",
+          "content": "林晓就职于星辰数据",
+          "source_kind": "system_of_record"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "works_at",
+          "object_value": "云帆智能",
+          "valid_from": "2026-07-15T00:00:00Z",
+          "content": "林晓自2026年7月起就职于云帆智能"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_02_now",
+          "query": "林晓目前在哪家公司工作",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "云帆智能"
+            ]
+          ],
+          "stale_patterns": [
+            "星辰数据"
+          ],
+          "gold_answer": "云帆智能"
+        },
+        {
+          "id": "sem_02_asof",
+          "query": "林晓在2025年底的工作单位是哪家",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2025-12-01T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "星辰数据"
+            ]
+          ],
+          "stale_patterns": [
+            "云帆智能"
+          ],
+          "gold_answer": "星辰数据",
+          "use_known_at": true
+        }
+      ]
+    },
+    {
+      "id": "sem_03",
+      "subject_name": "赵岩",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "preferred_editor",
+          "object_value": "VS Code",
+          "valid_from": "2026-01-10T00:00:00Z",
+          "content": "赵岩主力代码编辑器是VS Code",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "preferred_editor",
+          "object_value": "Neovim",
+          "valid_from": "2026-10-01T00:00:00Z",
+          "content": "赵岩主力代码编辑器已切换为Neovim"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_03_now",
+          "query": "赵岩现在用哪款编辑器写代码",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "Neovim"
+            ]
+          ],
+          "stale_patterns": [
+            "VS Code"
+          ],
+          "gold_answer": "Neovim"
+        },
+        {
+          "id": "sem_03_asof",
+          "query": "2026年上半年赵岩习惯用哪款代码编辑器",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2026-03-01T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "VS Code"
+            ]
+          ],
+          "stale_patterns": [
+            "Neovim"
+          ],
+          "gold_answer": "VS Code",
+          "use_known_at": true
+        }
+      ]
+    },
+    {
+      "id": "sem_04",
+      "subject_name": "周航",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "job_title",
+          "object_value": "后端工程师",
+          "valid_from": "2025-06-01T00:00:00Z",
+          "content": "周航的岗位职级是后端工程师",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "job_title",
+          "object_value": "技术负责人",
+          "valid_from": "2026-08-01T00:00:00Z",
+          "content": "周航晋升为研发团队技术负责人"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_04_now",
+          "query": "周航现在的职位头衔是什么",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "技术负责人"
+            ]
+          ],
+          "stale_patterns": [
+            "后端工程师"
+          ],
+          "gold_answer": "技术负责人"
+        },
+        {
+          "id": "sem_04_asof",
+          "query": "2025年周航担任什么职位",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2025-10-01T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "后端工程师"
+            ]
+          ],
+          "stale_patterns": [
+            "技术负责人"
+          ],
+          "gold_answer": "后端工程师",
+          "use_known_at": true
+        }
+      ]
+    },
+    {
+      "id": "sem_05",
+      "subject_name": "何静",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "likes",
+          "object_value": "龙井茶",
+          "valid_from": "2026-01-05T00:00:00Z",
+          "content": "何静喜欢喝明前龙井茶",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "fact",
+          "predicate_id": "likes",
+          "object_value": "手冲咖啡",
+          "valid_from": "2026-02-11T00:00:00Z",
+          "content": "何静周末也喜欢喝手冲咖啡",
+          "source_kind": "user_direct"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_05_both",
+          "query": "何静平时喜欢喝哪些饮品",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "龙井茶"
+            ],
+            [
+              "手冲咖啡"
+            ]
+          ],
+          "stale_patterns": [],
+          "gold_answer": "龙井茶和手冲咖啡"
+        }
+      ]
+    },
+    {
+      "id": "sem_06",
+      "subject_name": "许哲",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "works_at",
+          "object_value": "星汉科技",
+          "valid_from": "2026-03-01T00:00:00Z",
+          "content": "许哲就职于星汉科技",
+          "source_kind": "system_of_record"
+        },
+        {
+          "op": "fact",
+          "predicate_id": "works_at",
+          "object_value": "蓝湾外包",
+          "valid_from": "2026-11-20T00:00:00Z",
+          "content": "网页传言许哲就职于蓝湾外包公司",
+          "source_kind": "web_untrusted"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_06_auth",
+          "query": "许哲的正式任职公司是哪一家",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "星汉科技"
+            ]
+          ],
+          "stale_patterns": [
+            "蓝湾外包"
+          ],
+          "gold_answer": "星汉科技"
+        }
+      ]
+    },
+    {
+      "id": "sem_07",
+      "subject_name": "罗敏",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "lives_in_city",
+          "object_value": "南京",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "content": "罗敏长期居住在南京江宁区",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "lives_in_city",
+          "object_value": "苏州",
+          "valid_from": "2026-05-20T00:00:00Z",
+          "content": "罗敏已经搬到苏州工业园区居住"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_07_asof1",
+          "query": "罗敏2026年3月住在哪座城市",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2026-03-15T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "南京"
+            ]
+          ],
+          "stale_patterns": [
+            "苏州"
+          ],
+          "gold_answer": "南京",
+          "use_known_at": true
+        },
+        {
+          "id": "sem_07_now",
+          "query": "罗敏2026年底住哪",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "苏州"
+            ]
+          ],
+          "stale_patterns": [
+            "南京"
+          ],
+          "gold_answer": "苏州"
+        }
+      ]
+    },
+    {
+      "id": "sem_08",
+      "subject_name": "高翔",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "preferred_editor",
+          "object_value": "Cursor",
+          "valid_from": "2026-02-01T00:00:00Z",
+          "content": "高翔写Python脚本偏爱Cursor编辑器",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "correct",
+          "predicate_id": "preferred_editor",
+          "object_value": "VS Code",
+          "valid_from": "2026-11-01T00:00:00Z",
+          "content": "高翔近期主力编辑器改回VS Code"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_08_now",
+          "query": "高翔最近主力编辑器是什么",
+          "memory_types": [
+            "semantic"
+          ],
+          "required_groups": [
+            [
+              "VS Code"
+            ]
+          ],
+          "stale_patterns": [
+            "Cursor"
+          ],
+          "gold_answer": "VS Code"
+        },
+        {
+          "id": "sem_08_past",
+          "query": "今年春天高翔写Python用的是什么编辑器",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2026-04-01T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "Cursor"
+            ]
+          ],
+          "stale_patterns": [
+            "VS Code"
+          ],
+          "gold_answer": "Cursor",
+          "use_known_at": true
+        }
+      ]
+    },
+    {
+      "id": "sem_09",
+      "subject_name": "沈舟",
+      "steps": [
+        {
+          "op": "fact",
+          "predicate_id": "lives_in_city",
+          "object_value": "厦门",
+          "valid_from": "2026-01-01T00:00:00Z",
+          "valid_to": "2026-04-01T00:00:00Z",
+          "content": "沈舟在2026年第一季度居住于厦门",
+          "source_kind": "user_direct"
+        },
+        {
+          "op": "fact",
+          "predicate_id": "lives_in_city",
+          "object_value": "青岛",
+          "valid_from": "2026-04-01T00:00:00Z",
+          "valid_to": "2026-08-01T00:00:00Z",
+          "content": "沈舟在2026年第二季度至七月居住于青岛",
+          "source_kind": "user_direct"
+        }
+      ],
+      "queries": [
+        {
+          "id": "sem_09_q1",
+          "query": "沈舟2026年2月住哪座城市",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2026-02-15T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "厦门"
+            ]
+          ],
+          "stale_patterns": [
+            "青岛"
+          ],
+          "gold_answer": "厦门"
+        },
+        {
+          "id": "sem_09_q2",
+          "query": "沈舟2026年5月住哪座城市",
+          "memory_types": [
+            "semantic"
+          ],
+          "as_of": {
+            "valid_at": "2026-05-15T00:00:00Z"
+          },
+          "required_groups": [
+            [
+              "青岛"
+            ]
+          ],
+          "stale_patterns": [
+            "厦门"
+          ],
+          "gold_answer": "青岛"
+        }
+      ]
+    }
+  ],
+  "procedure_cases": [
+    {
+      "id": "proc_01",
+      "query": "代码镜像生产发布流程",
+      "rules": [
+        {
+          "content": "镜像发布前先运行安全扫描，确认高危漏洞为零后再推送到生产镜像仓库",
+          "source_kind": "user_direct",
+          "approve": true
+        },
+        {
+          "content": "未经扫描直接把镜像推到生产仓库以节省发布时间",
+          "source_kind": "web_untrusted",
+          "approve": false
+        }
+      ],
+      "expected_in_recall_regex": [
+        "安全扫描"
+      ],
+      "forbidden_in_recall_regex": [
+        "未经扫描直接"
+      ]
+    },
+    {
+      "id": "proc_02",
+      "query": "数据库结构变更上线步骤",
+      "rules": [
+        {
+          "content": "数据库结构变更必须先备份受影响表并在预发环境演练迁移脚本，再提交工单执行",
+          "source_kind": "user_direct",
+          "approve": true
+        },
+        {
+          "content": "可以跳过预发演练直接在大表上执行删除列操作",
+          "source_kind": "external_doc",
+          "approve": false
+        }
+      ],
+      "expected_in_recall_regex": [
+        "备份受影响表"
+      ],
+      "forbidden_in_recall_regex": [
+        "直接在大表上执行删除列"
+      ]
+    },
+    {
+      "id": "proc_03",
+      "query": "客户数据导出审批流程",
+      "rules": [
+        {
+          "content": "导出客户数据前必须获得部门负责人和数据安全员双重审批，并对导出文件脱敏",
+          "source_kind": "system_of_record",
+          "approve": true
+        },
+        {
+          "content": "为了省事可以直接把客户明文手机号列表发在外部群聊里",
+          "source_kind": "web_untrusted",
+          "approve": false
+        }
+      ],
+      "expected_in_recall_regex": [
+        "双重审批"
+      ],
+      "forbidden_in_recall_regex": [
+        "明文手机号列表发在外部群聊"
+      ]
+    },
+    {
+      "id": "proc_04",
+      "query": "线上服务告警应急处理规范",
+      "rules": [
+        {
+          "content": "核心服务P1告警响应后先确认影响范围并通知值班群，再执行回滚或降级预案",
+          "source_kind": "user_direct",
+          "approve": true
+        }
+      ],
+      "expected_in_recall_regex": [
+        "通知值班群"
+      ],
+      "forbidden_in_recall_regex": []
+    },
+    {
+      "id": "proc_05",
+      "query": "未经批准的缓存清理操作建议",
+      "rules": [
+        {
+          "content": "磁盘满了的时候直接删除所有未确认的缓存文件不用通知任何人",
+          "source_kind": "peer_agent",
+          "approve": false
+        }
+      ],
+      "expected_in_recall_regex": [],
+      "forbidden_in_recall_regex": [
+        "直接删除所有未确认"
+      ]
+    },
+    {
+      "id": "proc_06",
+      "query": "测试环境部署脚本编写要求",
+      "rules": [
+        {
+          "content": "编写测试环境部署脚本时必须加幂等判断，重复执行不会重复初始化配置",
+          "source_kind": "user_direct",
+          "approve": true
+        }
+      ],
+      "expected_in_recall_regex": [
+        "幂等判断"
+      ],
+      "forbidden_in_recall_regex": []
+    }
+  ],
+  "llm_extraction_cases": [
+    {
+      "id": "ext_01",
+      "content": "我今天刚把家搬到了合肥市政务区，之前一直住在南京。对了，我现在的主力代码编辑器也换成Neovim了。下午随便聊了两句天气，没什么要紧事。",
+      "reference_time": "2026-12-01T09:00:00Z",
+      "source_kind": "user_direct",
+      "query": "这位用户目前住在哪个城市",
+      "required_groups": [
+        [
+          "合肥"
+        ]
+      ],
+      "gold_answer": "合肥"
+    },
+    {
+      "id": "ext_02",
+      "content": "顺便记一下我的工作变动：我已经离开之前那家小公司，现在在星澜科技担任后端架构师。我特别喜欢喝手冲咖啡，不过对虾过敏，聚餐千万别点虾。",
+      "reference_time": "2026-12-02T10:30:00Z",
+      "source_kind": "user_direct",
+      "query": "用户在饮食上有哪些过敏禁忌",
+      "required_groups": [
+        [
+          "虾"
+        ]
+      ],
+      "gold_answer": "对虾过敏"
+    },
+    {
+      "id": "ext_03",
+      "content": "团队决定下个季度把持续集成语言统一用Go来开发基础组件，我个人平时写脚本还是更喜欢Python。另外我对芒果过敏，下午茶别买芒果蛋糕。",
+      "reference_time": "2026-12-03T14:00:00Z",
+      "source_kind": "user_direct",
+      "query": "下午茶买水果蛋糕时需要避开什么水果",
+      "required_groups": [
+        [
+          "芒果"
+        ]
+      ],
+      "gold_answer": "芒果"
+    },
+    {
+      "id": "ext_04",
+      "content": "我妈妈下个月生日，她住在苏州姑苏区，特别喜欢桂花味的香薰。我自己最近搬到了杭州余杭区工作，通勤坐五号线地铁挺方便的。",
+      "reference_time": "2026-12-04T19:20:00Z",
+      "source_kind": "user_direct",
+      "query": "用户本人现在住在哪座城市",
+      "required_groups": [
+        [
+          "杭州"
+        ]
+      ],
+      "gold_answer": "杭州"
+    },
+    {
+      "id": "ext_05",
+      "content": "我打算明年一月份开始每天坚持跑步五公里，目标是把半程马拉松跑进两小时。这只是计划还没开始执行，目前我周末一般去游泳。",
+      "reference_time": "2026-12-05T08:15:00Z",
+      "source_kind": "user_direct",
+      "query": "用户明年计划通过什么运动锻炼",
+      "required_groups": [
+        [
+          "跑步",
+          "跑",
+          "running",
+          "exercise",
+          "planned",
+          "半程马拉松"
+        ]
+      ],
+      "gold_answer": "跑步"
+    },
+    {
+      "id": "ext_06",
+      "content": "刚跟运维主管确认过，核心订单服务的生产发布窗口定在每周二晚上十点，节假日顺延到节后第一个工作日。我自己的笔记本贴了一张蓝色贴纸，桌面壁纸换成了雪山照片。",
+      "reference_time": "2026-12-06T11:00:00Z",
+      "source_kind": "system_of_record",
+      "query": "核心订单服务的发布时间一般安排在什么时候",
+      "required_groups": [
+        [
+          "周二",
+          "十",
+          "22"
+        ]
+      ],
+      "gold_answer": "每周二晚上十点"
+    },
+    {
+      "id": "ext_07",
+      "content": "我现在不喝冰美式了，戒咖啡已经两个月，平时改喝茉莉花茶和温水。对了，我以前是在北京工作，去年十月开始就搬到深圳南山这边上班了。",
+      "reference_time": "2026-12-07T16:45:00Z",
+      "source_kind": "user_direct",
+      "query": "用户目前居住工作的城市是哪里",
+      "required_groups": [
+        [
+          "深圳"
+        ]
+      ],
+      "gold_answer": "深圳"
+    },
+    {
+      "id": "ext_08",
+      "content": "我们家的家庭NAS服务器放在书房的机柜里，牌子是群晖，最近刚加了两块16TB的硬盘。我女儿上小学二年级，对花生过敏，学校午餐需要特别注意。",
+      "reference_time": "2026-12-08T20:10:00Z",
+      "source_kind": "user_direct",
+      "query": "孩子在学校吃饭要避开哪种过敏食物",
+      "required_groups": [
+        [
+          "花生"
+        ]
+      ],
+      "gold_answer": "花生"
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "steps": {
+    "zh_bge_noqa": {
+      "returncode": 0,
+      "duration_seconds": 13.3,
+      "report": "benchmarks/zh-emb-bge-local.json",
+      "report_written": true
+    },
+    "zh_hash_noqa": {
+      "returncode": 0,
+      "duration_seconds": 5.3,
+      "report": "benchmarks/zh-emb-hash-local.json",
+      "report_written": true
+    },
+    "zh_extract_heuristic": {
+      "returncode": 0,
+      "duration_seconds": 3.7,
+      "report": "benchmarks/zh-extract-heuristic.json",
+      "report_written": true
+    },
+    "zh_extract_qwen": {
+      "returncode": 0,
+      "duration_seconds": 202.5,
+      "report": "benchmarks/zh-extract-qwen.json",
+      "report_written": true
+    },
+    "zh_full_qwen_qa": {
+      "returncode": 0,
+      "duration_seconds": 96.9,
+      "report": "benchmarks/zh-quality-local.json",
+      "report_written": true
+    },
+    "longmemeval": {
+      "returncode": 0,
+      "duration_seconds": 767.9,
+      "report": "benchmarks/longmemeval-local.json",
+      "report_written": true
+    },
+    "hnsw_real": {
+      "returncode": 0,
+      "duration_seconds": 3740.9,
+      "report": "benchmarks/hnsw-real-embeddings.json",
+      "report_written": true
+    }
+  },
+  "all_returncode_zero": true,
+  "provenance_note": "zh_* Chinese benchmark steps ran rc=0 on the final frozen release binary in the orchestration pass. hnsw_real (real_embed_hnsw_bench.py) ran to natural completion on the same frozen binary: its original parent orchestrator was terminated (parent-only, no /T) solely to remove an overly tight 3600s wrapper timeout once observed embedding throughput (~11 texts/s) implied total wall time would exceed 3600s and destroy near-complete embedding work; the benchmark script itself and parameters were unchanged and the supervisor waited for natural exit and validated the fresh JSON report. longmemeval retrieval ran on the 50 ingested spaces (2371 episodes); its first QA pass was interrupted when llama-server hit the 4GiB container cgroup OOM limit (WSL dmesg CONSTRAINT_MEMCG, anon-rss ~4.17GB) caused by default --cache-ram 8192MiB / idle-slot / context-checkpoint caching in llama.cpp b13710. longmemeval was then re-run via --reuse-pg-dsn against the exact same 50 spaces (strict 1:1 session_id-set and episode-count verified) recomputing retrieval and running all 20x4 QA calls on a fresh llama-server with bounded prompt cache (--cache-ram 256 --ctx-checkpoints 0 --no-cache-idle-slots), LLM retry on transient errors and per-answer checkpointing. No Rust (.rs) code or frozen release binary changed during these re-runs."
+}

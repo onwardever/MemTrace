@@ -2,6 +2,7 @@
 """Static/syntax validator for MemTrace deployment artifacts."""
 import configparser
 import glob
+import json
 import os
 import pathlib
 import re
@@ -190,8 +191,33 @@ def main():
     assert "MEMTRACE_MAX_PARTIAL_HNSW_INDEXES" in cfg_rs
 
     import ast
-    for py in ("scripts/patroni_ha_test.py", "scripts/pitr_s3_test.py", "scripts/smoke_cli_e2e.py"):
+    for py in (
+        "scripts/patroni_ha_test.py",
+        "scripts/pitr_s3_test.py",
+        "scripts/smoke_cli_e2e.py",
+        "scripts/local_embedding_server.py",
+        "scripts/retrieval_quality_bench.py",
+        "scripts/longmemeval_bench.py",
+        "scripts/real_embed_hnsw_bench.py",
+    ):
         ast.parse(pathlib.Path(py).read_text(encoding="utf-8"), filename=py)
+
+    mcp_schema = yaml.safe_load(pathlib.Path("spec/jsonschema/mcp-tools.schema.json").read_text(encoding="utf-8"))
+    rec_in = mcp_schema["$defs"]["recallInput"]
+    assert "channels" in rec_in["properties"], "recallInput must support optional channels ablation parameter"
+    assert rec_in["properties"]["channels"]["items"]["enum"] == ["bm25", "dense", "time", "graph"]
+    assert "channel_ranks" in mcp_schema["$defs"]["contextItem"]["properties"]
+
+    zh_bench = json.loads(pathlib.Path("spec/benchmarks/zh_memory_bench.json").read_text(encoding="utf-8"))
+    for k in ("episodic_cases", "semantic_cases", "procedure_cases", "llm_extraction_cases"):
+        assert len(zh_bench.get(k, [])) >= 6, f"zh_memory_bench.json section {k} too small or missing"
+    assert zh_bench["meta"].get("is_public_academic_benchmark") is False
+
+    pool_rs = pathlib.Path("crates/memtrace-store/src/pool.rs").read_text(encoding="utf-8")
+    assert 'database("postgres")' in pool_rs and "pg_advisory_lock" in pool_rs, "pool.rs must use cluster-shared postgres DB session lock for cross-DB role creation"
+    facts_rs = pathlib.Path("crates/memtrace-store/src/facts.rs").read_text(encoding="utf-8")
+    assert "'procedure_version'" in facts_rs and "to_index_terms" in facts_rs
+    print("Batch B channels schema, Chinese benchmark dataset, scripts AST and pool/procedural index checks OK")
     for wf in (".github/workflows/ci.yml", ".github/workflows/ha-pitr.yml"):
         wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
         assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"
