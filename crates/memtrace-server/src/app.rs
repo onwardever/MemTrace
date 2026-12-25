@@ -92,6 +92,7 @@ pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, ru
         data_residency_local_only: cfg.data_residency_local_only,
         default_tenant_id: cfg.default_tenant_id,
         hnsw_ef_search: cfg.hnsw_ef_search,
+        max_partial_hnsw_indexes: cfg.max_partial_hnsw_indexes,
         ..EngineConfig::default()
     };
     let engine = Engine::new(store.clone(), embedder, llm, ecfg);

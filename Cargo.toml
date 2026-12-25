@@ -71,7 +71,7 @@ moka = { version = "0.12", features = ["sync"] }
 regex = "1"
 tar = "0.4"
 zstd = "0.13"
-parquet = { version = "56", default-features = false }
+parquet = { version = "57.3.3", default-features = false }
 age = { version = "0.10", default-features = false }
 clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
@@ -81,9 +81,9 @@ jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"]
 proptest = "1"
 tempfile = "3"
 
-memtrace-core = { path = "crates/memtrace-core" }
-memtrace-store = { path = "crates/memtrace-store" }
-memtrace-mtrace = { path = "crates/memtrace-mtrace" }
+memtrace-core = { version = "0.1.0", path = "crates/memtrace-core" }
+memtrace-store = { version = "0.1.0", path = "crates/memtrace-store" }
+memtrace-mtrace = { version = "0.1.0", path = "crates/memtrace-mtrace" }
 
 [profile.release]
 opt-level = 3

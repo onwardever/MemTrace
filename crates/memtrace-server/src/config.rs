@@ -66,6 +66,7 @@ pub struct MemTraceConfig {
     pub origin_namespace: String,
     pub allowed_hosts_extra: Vec<String>,
     pub hnsw_ef_search: i32,
+    pub max_partial_hnsw_indexes: i64,
 }
 
 impl Default for MemTraceConfig {
@@ -102,6 +103,7 @@ impl Default for MemTraceConfig {
             origin_namespace: "memtrace-local-default".into(),
             allowed_hosts_extra: Vec::new(),
             hnsw_ef_search: 256,
+            max_partial_hnsw_indexes: 256,
         }
     }
 }
@@ -147,6 +149,13 @@ impl MemTraceConfig {
             if let Ok(n) = v.trim().parse::<i32>() {
                 if n >= 32 {
                     self.hnsw_ef_search = n.clamp(32, 2000);
+                }
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_MAX_PARTIAL_HNSW_INDEXES") {
+            if let Ok(n) = v.trim().parse::<i64>() {
+                if n >= 0 {
+                    self.max_partial_hnsw_indexes = n.clamp(0, 100_000);
                 }
             }
         }

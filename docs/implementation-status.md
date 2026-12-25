@@ -24,7 +24,7 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 
 契约文件 `spec/jsonschema/mcp-tools.schema.json` 增补了 `remember`/`correct` 的可选 `mount_id`、`mount_profile_id`、`branch_id` 与 `recall`/`context` 的可选 `causal_token`（保持 `additionalProperties:false`），核心契约测试全部通过。
 
-## 2. 已在本地真实执行并通过的验证（2026-12-24）
+## 2. 已在本地真实执行并通过的验证（2026-12-24 至 2026-12-25）
 
 ### 2.1 构建与工具实跑检查
 
@@ -35,7 +35,7 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 | 根 `Dockerfile` 完整构建 | `docker build -f Dockerfile -t memtrace/server:0.1.0 .`（多阶段 + BuildKit 缓存挂载） | **完整构建成功（EXIT 0）**，产出运行镜像约 **192MB**，非 root uid 10001 |
 | 三个 Dockerfile 静态检查 | `docker build --check` 分别检查根 `Dockerfile`、`Dockerfile.postgres`、`Dockerfile.cnpg` | 均 **`Check complete, no warnings found.`（EXIT 0）** |
 | CNPG operand 镜像构建 | `docker build -f deploy/docker/Dockerfile.cnpg -t memtrace/pg-cnpg:18 .` | **构建成功（EXIT 0，约 54s）**；验证镜像内 uid=26、`barman-cloud-backup` 与 PG 工具在 `PATH`、`vector.so`/`pg_textsearch.so` 与 PG 18.6 精确头文件 ABI 匹配 |
-| `cargo-deny` 实跑 | `cargo-deny 0.22.3` 执行 `cargo-deny check licenses bans sources`（`--offline` 缓存元数据） | **`bans ok, licenses ok, sources ok`，EXIT 0**。迁移了废弃的 `[licenses].deny` 键为 `version=2` 纯 `allow` 白名单语义，补入漏列的宽松许可证 `MIT-0`（`borrow-or-share`）与 `CDLA-Permissive-2.0`（`webpki-roots`）。`advisories` 联网漏洞库未跑 |
+| `cargo-deny` 全量实跑 | `cargo-deny 0.22.3` 执行 `cargo-deny check advisories licenses bans sources` | **四项全部 EXIT 0**：`advisories` 0 errors / 0 warnings、`licenses` 0 errors / 0 warnings（`license-not-encountered` 清零）、`sources` 0 errors / 0 warnings、`bans` 0 errors / 0 `wildcard` 告警（35 条均为传递依赖 `multiple-versions` warn）。首轮联网审计抓出 `RUSTSEC-2026-0435`（`thrift 0.17.0` 无界分配 DoS）与 `RUSTSEC-2026-0595`（`parquet 56.2.1` 加密 Bloom filter 明文写），已将 `parquet` 升级到 **`57.3.3`**（连带 `thrift 0.23.0`、`ordered-float 3.9.2`）修复，Parquet 导入导出测试复跑通过；`Cargo.toml` 三个内部 path 依赖补 `version = "0.1.0"` 消除全部 `version="*"` 通配声明。`[advisories]` 使用 `version=2`（无废弃 `vulnerability` 键）、`unmaintained="workspace"`、`unsound="all"`，仅保留两条带理由注释的 `ignore`：`RUSTSEC-2026-0543`（`chrono` unmaintained，advisory 明示 `No safe upgrade is available`）与 `RUSTSEC-2026-0620`（`curve25519-dalek 4.1.3` 仅在 nightly rustc + `avx512ifma/avx512vl` 后端触发，`serial`/`simd` 不受影响；本仓库 stable 1.100.1 默认后端，CI `security-audit` 显式断言非 nightly 且无 `avx512` `RUSTFLAGS`） |
 | TypeScript 严格类型检查 | `tsc 5.9.3 --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext` | **通过（0 错误）**。发现并修复了真实包声明解析问题：`.mjs` 在 NodeNext 下查找 `.d.mts` 而非 `.d.ts`（原 `.d.ts` 导致消费者 `TS7016`）；现提供 `sdk/typescript/memtrace.d.mts` 并让 `package.json` `types`/`exports.types` 指向它（保留 `memtrace.d.ts`） |
 | JS 语法检查 | `node --check sdk/typescript/memtrace.mjs`、`node --check sdk/typescript/test/memtrace.test.mjs` | 通过 |
 
@@ -43,18 +43,18 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 
 镜像 `memtrace/pg:17`（PG **17.10**）与 `memtrace/pg:18`（PG **18.7**）均由 `deploy/docker/Dockerfile.postgres` 从源码编译 `pgvector 1.0.0` 与 `pg_textsearch 1.7.0`（启用 `pgcrypto`、`btree_gist`，预加载 `pg_textsearch,pg_stat_statements`）。
 
-最后一次源码改动后执行 `cargo test --workspace --no-fail-fast -- --test-threads=4`：**42 passed / 0 failed（EXIT 0）**。
+在 `parquet 57.3.3`（含 `thrift 0.23.0`）升级与部分 HNSW 在线护栏改动后，顺序执行 `cargo build --release --workspace`（EXIT 0）、`cargo clippy --workspace --all-targets -- -D warnings`（0 warnings，EXIT 0）与 `cargo test --workspace --no-fail-fast -- --test-threads=4`：**45 passed / 0 failed（EXIT 0）**。
 
 - `memtrace-core`（18 项）：`conformance.rs` 8 项（JCS 6 组向量、Ed25519、`.mtrace`/MCP Schema 与 `MT-*` 领域正负例、显式时间锚点门控同侪接替）、`properties.rs` 6 项 `proptest` 参考模型属性测试、`unit_rules.rs` 4 项。
-- `memtrace-server`（24 项，7 个测试文件，动态 `CREATE DATABASE` 全新库）：
+- `memtrace-server`（27 项，7 个测试文件，动态 `CREATE DATABASE` 全新库）：
   - `mcp_protocol.rs`（5 项）：真实 `rmcp` 客户端 `2026-07-28` Discover 与 `2025-11-25` Initialize 双时代往返、`-32602` vs `isError:true`、`resources`/`skill://`、原生 Prompts 与 SEP-2640 Skills 扩展、401 PRM 与 JWT RS256、原生 `mcp --stdio` 子进程纯净 JSON 与 `--proxy`、RLS/HMAC 伪造与过期失败关闭。
   - `pg_core_flows.rs`（6 项）：PG17/PG18 全新库迁移与 `doctor` 17 项全绿、双时态追溯修正与 `known_at`、Fork/Overlay/合并/rebase/revert、不可信来源隔离、跨 Agent 四种挂载与 `provenance_preserve`/`persona_transfer`/`mount_id` 防劫持/MountProfile URL 收窄。
   - `pg_concurrency.rs`（4 项）：并发读只见 `{0,N}` 原子可见、24 并发同幂等键恰好 1 次副作用、`space_seq` 回滚无空洞、双 worker `SKIP LOCKED` + `job_effects` 幂等。
   - `pg_conflict_and_workflow.rs`（3 项）：权威保持/同侪 `disputed` 与消解闭环、技能四态工具绑定与晋升审批/反馈去重、增量导出与分支导入等。
   - `pg_sharding_consistency.rs`（2 项）：跨 PG17/PG18 真实后端 `ShardPoolRouter` 路由池、`write_epoch` 写围栏 `MTX-WRITE-FENCED`、离线分片熔断、迁移状态围栏、严格/因果令牌水位线。
   - `pg_transfer.rs`（3 项）：fixture 68 记录 Ed25519 签名导入、原生签名/`age` 加密导出导入、OCI layout 与真实 `zot` Registry HTTP push/pull、向量复用与重嵌（`llm_extract_calls=0`）等。
-  - `pg_large_space_hnsw.rs`（1 项，本轮新增）：在 >4,096 向量空间验证生产 `recall` 的大空间分支（事务内设置 `hnsw.iterative_scan=relaxed_order` 与 `ef_search` 且在 `memtrace_app` RLS 角色下可用、事务结束后 GUC 不泄漏到后续事务保持 `strict_order`）；召回后 `jobs` 表幂等出现 `build_space_hnsw_partial` 任务，`process_jobs_once` worker 真实创建 `WHERE space_id` 部分 HNSW 索引（`pg_class`/`pg_index` 验证分区子索引 `indisvalid`/`indisready`/`indpred` 就绪），参数化稠密查询返回目标修订。测试还验证了优化器在小表上合理选 B-tree 主键扫描、不强行假断言固定计划。
-- **测试抓出并已修复的真实并发 bug**：首次在全新 PG 实例并发跑 4–5 个新库连接时，`Store::connect` 中 `pg_roles` 存在性检查与 `DO $$ IF NOT EXISTS ... CREATE ROLE` 非原子执行，3 个并发测试因 `pg_authid_rolname_index` 唯一冲突（`23505`）启动失败；现改为在独立事务内先取 `pg_advisory_xact_lock(1295986767)` 再执行角色幂等创建，并发启动竞态消除，连续多轮 42/42 通过。
+  - `pg_large_space_hnsw.rs`（4 项，含本轮在线护栏扩展）：在 >4,096 向量空间验证生产 `recall` 的大空间分支（事务内设置 `hnsw.iterative_scan=relaxed_order` 与 `ef_search` 且在 `memtrace_app` RLS 角色下可用、事务结束后 GUC 不泄漏到后续事务保持 `strict_order`）；召回后 `jobs` 表幂等出现 `build_space_hnsw_partial` 任务，`process_jobs_once` worker 以**在线方式**创建 `WHERE space_id` 部分 HNSW 索引（父 `indisvalid=true`、4 个分区子索引 `relkind='i'` 且 `indisvalid`/`indisready`/`indpred` 就绪、`checkpoint.result.online=true`），参数化稠密查询返回目标修订。其余 3 项分别验证：**在线构建期并发 INSERT 不被阻塞**（12 轮并发写入在 10s 超时门限内全部提交成功且落库计数精确等于 240 行）；**配额熔断回退**（`max_partial_hnsw_indexes=1` 时第二个大空间任务成功返回 `skipped="quota_exceeded"` 不建空壳、不进入死信，原空间索引保留，超限空间 `recall` 回退共享索引仍返回目标事实）；**孤儿索引回收**（`cleanup_orphan_partial_hnsw_indexes()` 只删除不在 `spaces` 表中的孤儿空间部分索引与未挂载残留子索引，保留存活空间部分索引，重复执行为空集 no-op）。测试还验证了优化器在小表上合理选 B-tree 主键扫描、不强行假断言固定计划。
+- **测试抓出并已修复的真实并发 bug**：首次在全新 PG 实例并发跑 4–5 个新库连接时，`Store::connect` 中 `pg_roles` 存在性检查与 `DO $$ IF NOT EXISTS ... CREATE ROLE` 非原子执行，3 个并发测试因 `pg_authid_rolname_index` 唯一冲突（`23505`）启动失败；现改为在独立事务内先取 `pg_advisory_xact_lock(1295986767)` 再执行角色幂等创建，并发启动竞态消除，45/45 通过。
 
 ### 2.3 CLI 端到端冒烟（release 二进制真实子进程）
 
@@ -141,7 +141,36 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 
 ### 2.11 部署配置静态与语法验证
 
-`python scripts/validate-deployments.py` 输出 `ALL DEPLOYMENT VALIDATIONS PASSED`。除两套 Compose `docker compose config --quiet`、CNPG/Patroni/systemd/PgBouncer TOML/INI/YAML 检查外，本轮新增了上述所有被真实环境抓出的 CNPG 断言、根 Compose PG18 `/var/lib/postgresql` 挂载断言、systemd 示例 `hnsw_ef_search` 断言、CNPG `README.md`/`secrets.example.yaml` 完备性断言以及根 `Dockerfile` BuildKit 缓存挂载检查。
+`python scripts/validate-deployments.py` 输出 `ALL DEPLOYMENT VALIDATIONS PASSED`。除两套 Compose `docker compose config --quiet`、CNPG/Patroni/systemd/PgBouncer TOML/INI/YAML 检查外，包含真实环境抓出的 CNPG 断言、根 Compose PG18 `/var/lib/postgresql` 挂载断言、Patroni `pg_hba` 位置与 `haproxy -c` 实测检查、`Dockerfile.patroni` 断言，以及本轮新增的 `parquet 57.3.3` 钉版与 `Cargo.lock` 一致性、`Cargo.toml` 无 `version="*"`、`deny.toml` `[advisories]` `version=2` 无 `vulnerability` 键且 `ignore` 恰为两条文档化项、无 copyleft 许可证放行、Patroni 原生 `PATRONI_*` 密码/用户名 env 且无错误 `*_AUTHENTICATION_*` 名、`ops.rs` 在线 HNSW 护栏关键 SQL/锁标记、`max_partial_hnsw_indexes` 默认值、Python 脚本 `ast.parse` 语法与 CI workflow LF/YAML 检查。
+
+### 2.12 Patroni 三节点同步 HA 实起与硬杀主切换（2026-12-25）
+
+新增 `deploy/patroni/Dockerfile.patroni`（基于 `memtrace/pg:18` 安装 `patroni[etcd3,psycopg3]==4.1.6` venv，烘焙 `post_bootstrap.sh` 0755 权限），实起 `deploy/patroni/docker-compose.patroni.yml`（3 Patroni 容器 `memtrace-patroni-1/2/3` + 3 etcd v3.5.15 + HAProxy 2.9，`synchronous_mode=true`、`synchronous_commit=on`、`use_pg_rewind=true`、`use_slots=true`）。按 Patroni 4.1.6 源码核对修正了认证 env 名（`_get_auth` 生成扁平 `PATRONI_RESTAPI_USERNAME/PASSWORD`、`PATRONI_SUPERUSER_PASSWORD`、`PATRONI_REPLICATION_PASSWORD`，不带 `_AUTHENTICATION_` 段；YAML 不写 `${...}` 避免 env 映射改写小写占位符；`pg_hba` 放在 `postgresql` 段；HAProxy 用 `resolvers dockerdns` 与 `init-addr last,libc,none`）。
+
+脚本 `scripts/patroni_ha_test.py`（内置最长 240s 冷启动 1 主 2 流复制 + HAProxy RW/RO 就绪等待循环；`--cleanup` 自动 `down -v --remove-orphans`），原始报告 [`benchmarks/patroni-ha-local.json`](../benchmarks/patroni-ha-local.json)，**`overall_ok = true`**：
+
+| 指标 | 实测值 |
+|---|---|
+| 冷启动至 1 leader + 2 streaming 副本 + HAProxy RW/RO 就绪 | 124.217 s |
+| 故障前拓扑 | leader `patroni-1`、`sync_standby` `patroni-3`（`synchronous_standby_names='"patroni-3"'`）、`replica` `patroni-2`；RW `pg_is_in_recovery=false`、RO `true`；预加载 `pg_textsearch,pg_stat_statements`、4 扩展在位 |
+| 故障动作 | `docker stop -t 0 memtrace-patroni-1` 硬停主库 |
+| 新主与新同步备 | `patroni-3` 当选 leader，新同步备 `patroni-2` |
+| 经 HAProxy 恢复可提交写 RTO | **22.479 s**（切换窗口 24 次失败写尝试） |
+| 已确认写 RPO | **0 行丢失**（40 条预写同步提交全保留，切换后预期 61 行全部落库并在 RO 复核一致） |
+| 旧主重加入 | `docker start` 后 `pg_rewind` 对齐，**4.833 s** 恢复三节点全部 streaming/leader 健康态；扩展完好 |
+
+详见 `deploy/patroni/README.md` 与 `docs/runbooks/failover-and-epoch-fencing.md`。边界：单 Docker 宿主机容器级演练，非物理 3 AZ 断电断网或跨机网络分区。
+
+### 2.13 S3（MinIO）连续 WAL 归档 + `barman-cloud` PITR 实测（2026-12-25）
+
+脚本 `scripts/pitr_s3_test.py`（默认自动清理容器与网络，支持 `--keep` 保留现场），原始报告 [`benchmarks/pitr-s3-local.json`](../benchmarks/pitr-s3-local.json)，**`overall_ok = true`**，退出码 **0**：
+
+- 环境：隔离 Docker 桥接网络上的本地 MinIO 容器 + 源 PG 18.6 容器（`memtrace/pg-cnpg:18`，`archive_mode=on`、`archive_timeout=5s`、`barman-cloud-wal-archive` 上传 S3）+ 独立恢复 PG 18.6 容器（`barman-cloud-restore` + `barman-cloud-wal-restore`）+ glibc 匹配的客户端容器运行新构建的 release `memtrace` 二进制。源库 `memtrace migrate`（自动建库）与 `doctor` **17/17** 通过。
+- 实测时间线：T1 两行 → 基础备份（`backup_id=20261225T065951`，上传 **6.827 s**）→ T2 两行 → 记录服务端 UTC 目标时间 `2026-12-25 07:00:00.333905+00:00` → T3 两行 → 等待 WAL 归档追平（2.294 s，`failed_count=0`）。
+- 恢复结果：下载基础备份 **0.53 s**，`pg_ctl` 启动回放至晋升可查询 **7.514 s**，**集群 PITR 总 RTO = 8.295 s**。PG 日志明确记录 `recovery stopping before commit of transaction ... time ...` 精确停在 T3 提交之前。恢复库行数为 **T1=2、T2=2、T3=0**，源库 T3 仍为 **2**（证明 T3 确实存在、PITR 按目标时间精确排除）；恢复实例 `pg_is_in_recovery=false`、`archive_mode=off`（绝不写回源 S3 归档）、`data_checksums=on`。
+- **恢复后 `memtrace doctor` 17/17 全过（EXIT 0，`ok=true`，0.166s）**：`key_store` 中 HMAC 密钥随物理恢复完整保留，HMAC 签发/验签/防篡改/过期与 RLS 实时行隔离、HNSW/BM25 索引有效性检查全部通过。MinIO 桶内共 7 个对象（5 WAL + 2 基础备份，71,660,702 字节）。
+- 排错记录（已写入 `docs/runbooks/backup-restore.md`）：`initdb --auth-host=trust` 只放行回环地址需补桥接网段规则；`barman-cloud-backup-list --format json` 键名为 `backups_list`（元数据内 `server_name` 标签 `"cloud"` 不影响以位置参数 `memtrace_src` 拼接的 S3 前缀）；boto3 需显式 `addressing_style='path'`；探针表放在非 `public` 的 `pitr_drill` schema 以免触发 `doctor` 对 `public` 表 RLS 强制覆盖检查。
+- 边界：本地 MinIO 小数据集（约 68.3 MiB）单宿主演练，不代表异地云对象存储持久性 SLA、跨地域 DR 网络分区 RPO 或 TB 级大卷 RTO。
 
 ## 3. 关键架构不变量的落地方式
 
@@ -150,21 +179,21 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 - **不可变修订 + 分支事件**：修改断言产生新 revision 并闭合旧 revision 的事务时间区间（不原地改历史）；分支只追加 `branch_assertion_events` 与 `branch_episodes`，读取由 `memtrace_visible_assertions` / `memtrace_visible_episode_ids` 统一求解。
 - **并发与连续性**：`branches` 行锁（`SELECT ... FOR UPDATE`）串行化同分支写，内部调用 `expected_head_local_seq=None` 避免伪冲突，显式外部 CAS 冲突返回 `MTX-BRANCH-HEAD-CONFLICT`（`retryable=true`）；`space_seq` 在提交事务内由 `memtrace_next_space_seq` 连续分配，回滚不留已提交空洞（混沌实测 4,667 连续）。
 - **分片与迁移安全**：写事务检查 `space_routing.state == 'active'` 与 `write_epoch` 匹配，否则返回不可重试 `MTX-WRITE-FENCED`；`causal_token` 编码 `(shard, seq/lsn 水位)` 供读后写因果一致性等待。
-- **大空间向量检索的两级路径**：向量数 ≤ `small_space_exact_threshold`（默认 4,096）的空间走 B-tree 预过滤精确距离排序；超过阈值的大空间走 `hnsw.iterative_scan=relaxed_order` 与可配 `hnsw_ef_search`（默认 256，可通过 TOML `hnsw_ef_search` 或环境变量 `MEMTRACE_HNSW_EF_SEARCH` 调整，合法范围钳制在 32..2000），并按空间幂等触发后台 `build_space_hnsw_partial` 任务创建 `m=32, ef_construction=128` 的专属部分 HNSW 索引，消除多租户交叠数据在共享 HNSW 图上的跨空间邻居稀释。
+- **大空间向量检索的两级路径与部分 HNSW 在线生产护栏**：向量数 ≤ `small_space_exact_threshold`（默认 4,096）的空间走 B-tree 预过滤精确距离排序；超过阈值的大空间走 `hnsw.iterative_scan=relaxed_order` 与可配 `hnsw_ef_search`（默认 256，可通过 TOML `hnsw_ef_search` 或环境变量 `MEMTRACE_HNSW_EF_SEARCH` 调整，合法范围钳制在 32..2000），并按空间幂等触发后台 `build_space_hnsw_partial` 任务创建 `m=32, ef_construction=128` 的专属部分 HNSW 索引，消除多租户交叠数据在共享 HNSW 图上的跨空间邻居稀释。部分索引生产护栏（`ops.rs`）：① 逐分区 `CREATE INDEX CONCURRENTLY` + `ALTER INDEX ... ATTACH PARTITION` 在线构建（父空壳 `ON ONLY` 不扫数据、`indisvalid=false` 期间不被优化器误用，全部子索引挂载后自动 `indisvalid=true`；残留未挂载无效子索引先 `DROP INDEX CONCURRENTLY` 清理，已存在有效未挂载子索引直接复用挂载，崩溃可恢复）；② 索引级 `pg_try_advisory_lock` 会话锁防并发重复构建（争用时返回 `skipped="in_progress"` 成功结束），配额计数 + `ON ONLY` 空壳创建包在短临界区 `pg_advisory_lock` 中防止并发超额；③ `max_partial_hnsw_indexes`（默认 256，TOML `max_partial_hnsw_indexes` / env `MEMTRACE_MAX_PARTIAL_HNSW_INDEXES`，0 禁建且召回侧不投递）上限熔断返回成功 `skipped="quota_exceeded"`，检索回退共享索引；④ 后台 worker 每约 60s（以及公开方法 `Engine::cleanup_orphan_partial_hnsw_indexes()`）自动回收 `spaces` 行不存在的孤儿部分索引（父索引普通 `DROP` 仅毫秒级目录操作并 `lock_timeout='5s'` 防锁队列堆积，未挂载残留子索引用 `DROP INDEX CONCURRENTLY` 清理）。
 
 ## 4. 未在外部物理环境验证 / 未实现项（明确不声称已达成）
 
 以下项目**未在外部生产级环境验证或未实现**，需要相应外部资源或后续工程立项：
 
 1. **1 亿向量行 Pareto 规模与数千聚合读 QPS 的生产 SLA**：未做 1 亿行、跨 4–16 分片组、数千 QPS 混部压测；本地 130,050 行容器基准不能外推为生产 p95/p99 SLO。大空间专属部分索引在数十万空间的规模下会带来每个大空间一份索引对象的存储/规划开销，需在目标规模下做容量核算与阈值标定。
-2. **物理 3 AZ 同步复制下的 AZ 级断电/断网故障切换**：本地混沌实测为单 PG 容器 `SIGKILL` + 重启；CNPG 生产清单做了真实 webhook `dry-run=server`（19/19）且 operand 做了单实例真实 bootstrap，但**未在真实多 AZ 集群 apply 5 集群×3 副本拓扑、未做物理 AZ 故障选主演练**。因此“已确认写 RPO≈0 且自动写恢复 RTO < 60s”未在物理多 AZ 环境实测。Patroni 多节点 Compose（`deploy/patroni/docker-compose.patroni.yml`）仅通过 `docker compose config` 静态检查，未实起 3 节点 Patroni 集群做故障演练。
-3. **跨地域异步 DR 与 `region_epoch` 切换演练、生产级 PITR 恢复 RTO/RPO 实测**：runbook 与配置参数已提供，但未搭建跨地域备份归档 + 对象存储做完整 PITR 恢复计时和 DR 切换实测。
-4. **24h 同步复制 soak 压测与在线迁移 `<5s` 写暂停 SLO**：未执行 24 小时连续压测；分片 `state` 围栏与 `write_epoch` 切换已通过集成测试，迁移写暂停时长未在大数据量下标定。部分 HNSW 索引在超大存量分区上的在线构建策略（低峰窗口或逐分区 `CREATE INDEX CONCURRENTLY` + `ATTACH PARTITION`）尚未在生产级大表上计时演练（`deploy/cnpg/README.md` 已写明锁级别注意事项）。
+2. **物理 3 AZ 同步复制下的 AZ 级断电/断网故障切换**：Patroni 三节点（3 etcd + HAProxy）已在本机 Docker 实起并完成硬杀主切换（RTO 22.479s、RPO=0，见 §2.12）；但 Patroni 与 CNPG 验证均基于**单台 Docker 宿主机**，**未在物理多 AZ 云集群 apply 5 集群×3 副本拓扑、未做跨 AZ 断电断网与 etcd DCS 网络分区演练**。因此“物理多 AZ 已确认写 RPO≈0 且自动写恢复 RTO < 60s”仍需在目标云/机房实测。
+3. **跨地域异步 DR 与 `region_epoch` 切换演练、生产级大卷 PITR 计时**：本地 MinIO 小数据集 PITR 已实测 RTO 8.295s 且恢复后 doctor 17/17（见 §2.13）；**跨地域异步复制/备份复制、网络分区下的 `region_epoch` 切换与 DR RPO 未演练**，TB 级大卷在生产对象存储带宽下的 PITR RTO 也未标定。
+4. **24h 同步复制 soak 压测与在线迁移 `<5s` 写暂停 SLO**：未执行 24 小时连续压测；分片 `state` 围栏与 `write_epoch` 切换已通过集成测试，迁移写暂停时长未在大数据量下标定。部分 HNSW 索引在线构建（逐分区 `CREATE INDEX CONCURRENTLY` + `ATTACH PARTITION` + 配额/孤儿回收）已实现并在 4.3k–6k 向量空间测试通过（含并发写不阻塞断言）；但在百万级行大分区上的构建窗口时长与 `max_partial_hnsw_indexes`（默认 256）对应的磁盘/规划器容量预算未在目标生产规模标定。
 5. **真实第三方 Agent 宿主 OAuth 登录联调**：未在 Claude Code / Codex / Kimi Code / Cursor 等真实宿主客户端里走完整 OAuth 授权码 + PKCE 登录 + PRM 发现 + MountProfile URL 挂载流程。本地已测 JWT RS256 验签与 scope/`sub` 校验、401 `WWW-Authenticate` + RFC 9728 PRM、MountProfile URL scope 收窄。MemTrace 是 OAuth 2.1 Resource Server，**不自建完整 OAuth Authorization Server 登录/授权端点**，生产需对接外部 IdP。
 6. **第三方渗透测试与自适应记忆投毒红队**：代码有来源信任分层、不可信隔离、技能封闭 AST 与工具绑定、权限与审计，但未做独立红队或渗透审计。
 7. **外部托管 Embedding / 重排模型与 LLM 在线服务联调、公开学术榜单**：默认离线 `LocalFeatureHashEmbedder` 与离线 LLM 提案器保证零外部依赖可复现；未对生产 OpenAI/vLLM/ONNX cross-encoder 做吞吐与召回基准，LongMemEval/BEAM 未跑（`eval-local.json` 为 8 查询自包含冒烟）。
 8. **gRPC 外部 API 与 S3/MinIO 外部对象存储后端**：当前对外接口为 MCP（stdio + Streamable HTTP）与 REST；Blob 为本地卷内容寻址存储 + OCI Registry HTTP push/pull。**gRPC 服务端未实现**；`.mtrace` 对象存储网关未实现。
-9. **安全与工具链补充项**：`cargo-deny check advisories`（RustSec 漏洞库联网拉取检查）未运行（`licenses/bans/sources` 已实跑通过）；`deny.toml` 的 `bans` 中 `multiple-versions` 与 `wildcards` 设为 `warn`（当前依赖图存在多版本传递依赖和少量通配版本声明，`cargo-deny` 输出 warning 但不失败——若需严格零告警策略可收紧）。
+9. **安全与工具链边界**：`cargo-deny check advisories licenses bans sources` 已全部实跑通过（EXIT 0，advisories 0 error/0 warning，wildcard 0 告警）；`deny.toml` 的 `bans.multiple-versions` 保留 `warn`（35 条均为第三方 crate 自身传递依赖的多版本并存，非本工作区直接声明，升级为 warn 仍不影响退出码）；2 条 advisory `ignore`（`RUSTSEC-2026-0543`、`RUSTSEC-2026-0620`）有明确非触发前提/无上游修复依据并在 CI 做前置断言，若未来升级到受影响特性或修改 `RUSTFLAGS` 需重新评估。第三方渗透测试与自适应记忆投毒独立红队未执行。
 10. **MCP 官方完整参考夹具场景集**：官方 runner 的通用协议/Schema/HTTP/Skills 扩展场景已实测（0 非夹具失败），但**未声称**需要固定 `test_simple_text`、`json_schema_2020_12_tool` 等参考测试工具的完整套件在本领域服务器上全过。另本地 Node v24 on Windows 的 runner 退出时存在 libuv 句柄断言（不影响已写出的 `checks.json`），Linux CI 环境建议复跑确认干净退出码。
 11. **PG 小版本升级与依赖安全基线维护**：`pgvector`/`pg_textsearch` 源码编译针对构建时精确 `server-dev` 小版本头文件，升级 PG 镜像小版本时需同步重建扩展镜像并重跑 Phase 0 门禁。
 
@@ -175,12 +204,16 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 
 ## 6. 本地复现入口
 
-- 一键 Rust 构建 + clippy + 测试 + CLI 冒烟脚本：`scripts/verify-all.sh`（在可访问 PG17/PG18 测试库的 Linux Rust 容器内运行；环境变量 `MEMTRACE_TEST_PG17_HOST`、`MEMTRACE_TEST_PG18_HOST` 可覆盖默认主机名）。
-- CLI 进程级 E2E：`python3 scripts/smoke_cli_e2e.py`（参数见脚本 `--help`）。
+- 一键 Rust 构建 + clippy + 测试 + CLI 冒烟脚本：`scripts/verify-all.sh`（在可访问 PG17/PG18 测试库的 Linux Rust 容器内运行；环境变量 `MEMTRACE_TEST_PG17_HOST`、`MEMTRACE_TEST_PG18_HOST` 可覆盖默认主机名）。第 4 步直接利用 `memtrace migrate` 自动建库，不再依赖容器内 `psql` 或 `docker` 命令；构建容器内无 Docker CLI/PyYAML 时可传 `SKIP_DEPLOY_VALIDATE=1` 跳过第 5 步，单独在宿主运行第 5 步。
+- CLI 进程级 E2E：`python3 scripts/smoke_cli_e2e.py`（参数见脚本 `--help`；本轮用最新 release 二进制重跑 **10/10 全过**）。
 - 混沌账本测试：`python3 scripts/chaos_ledger_test.py --report benchmarks/chaos-local.json --cleanup`（需要本机 Docker，只创建/清理 `memtrace-chaos-*` 容器）。
 - 检索质量与擦除冒烟：`python3 scripts/eval_harness.py`。
-- 部署静态验证（需本机 Python `yaml` 与 Docker Compose v2）：`python scripts/validate-deployments.py`。
-- 大空间部分 HNSW 索引相关测试单独运行：`cargo test -p memtrace-server --test pg_large_space_hnsw -- --nocapture`（需 PG17 测试容器与可达的 PG18 容器供其余套件共用）。
+- 部署与安全静态验证（需本机 Python `yaml` 与 Docker Compose v2）：`python scripts/validate-deployments.py`。
+- 依赖安全审计（在 `memtrace-dev` 等带 cargo-deny 0.22.3 的 Linux 环境）：`cargo-deny check advisories licenses bans sources`（已实测 EXIT 0）。
+- Patroni 三节点 HA 杀主切换：`deploy/patroni/README.md` 步骤构建 `memtrace/pg:18` 与 `memtrace/patroni:18` 后，`docker compose -f deploy/patroni/docker-compose.patroni.yml up -d --no-build`，再运行 `python scripts/patroni_ha_test.py --cleanup`（脚本自动等冷启动流复制就绪并输出报告，结束后清理栈）。
+- S3/MinIO PITR 演练：`python scripts/pitr_s3_test.py`（默认自动清理其创建的 `memtrace-pitr-*` 容器与网络，产出 `benchmarks/pitr-s3-local.json`）。
+- 大空间部分 HNSW 索引相关测试单独运行：`cargo test -p memtrace-server --test pg_large_space_hnsw -- --nocapture`（4 项，需 PG17 测试容器）。
+- CI 配置：`.github/workflows/ci.yml`（`push`/`pull_request`/`workflow_dispatch` 触发）与 `.github/workflows/ha-pitr.yml`（手动 + 每周日 UTC 03:17 定时触发 Patroni 与 PITR 演练）。两个文件的 YAML、LF 换行及全部 18 个内嵌 `run` 脚本的 `bash -n` 已在本地校验通过；其中 Rust build/clippy/test、`smoke_cli_e2e.py`、`migrate`/`doctor`/`serve` 与 Python/TS SDK 测试、`tsc 5.9.3 --strict`、`validate-deployments.py`、`fetch-vendor.sh` 缓存校验等核心命令均已在本机真实执行通过；**因仓库未推送 GitHub 远程，未在云端 GitHub-hosted runner 触发执行**。
 - 单机 Compose 与本地二进制启动步骤见根目录 [`README.md`](../README.md) 的「快速启动与运行」章节。
 
 ## 7. 验证环境外部事件与恢复记录（如实备注）

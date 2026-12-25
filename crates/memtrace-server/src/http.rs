@@ -407,6 +407,8 @@ pub fn spawn_background_worker(state: Arc<AppState>, ct: CancellationToken) -> t
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(state.cfg.worker_poll_ms.max(50)));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let cleanup_every_ticks = (60_000 / state.cfg.worker_poll_ms.max(50)).max(1);
+        let mut tick_no: u64 = 0;
         loop {
             tokio::select! {
                 _ = ct.cancelled() => break,
@@ -423,6 +425,18 @@ pub fn spawn_background_worker(state: Arc<AppState>, ct: CancellationToken) -> t
                             tracing::warn!(code = %e.code, msg = %e.message, "background job processing error");
                         }
                     }
+                    if tick_no.is_multiple_of(cleanup_every_ticks) {
+                        match state.engine.cleanup_orphan_partial_hnsw_indexes().await {
+                            Ok(removed) if !removed.is_empty() => {
+                                tracing::info!(count = removed.len(), "reclaimed orphan partial HNSW indexes");
+                            }
+                            Ok(_) => {}
+                            Err(e) => {
+                                tracing::warn!(code = %e.code, msg = %e.message, "orphan partial HNSW cleanup failed");
+                            }
+                        }
+                    }
+                    tick_no = tick_no.wrapping_add(1);
                 }
             }
         }

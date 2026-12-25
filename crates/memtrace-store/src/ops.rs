@@ -1125,30 +1125,320 @@ Box::pin(async move {
                 Ok(json!({"reembedded": n_items, "llm_extract_calls": 0}))
             }
             "build_space_hnsw_partial" => {
-                let idx_name = crate::engine::partial_hnsw_index_name(auth.tenant_id, sid);
-                let existing: Option<String> = sqlx::query_scalar::<_, String>(
-                    "SELECT indexdef FROM pg_indexes WHERE schemaname='public' AND indexname=$1",
-                )
-                .bind(&idx_name)
-                .fetch_optional(&self.store.admin_pool)
-                .await?;
-                let already = existing.is_some();
-                if !already {
-                    let mut conn = self.store.admin_pool.acquire().await?;
-                    sqlx::query("SET statement_timeout = '900s'").execute(&mut *conn).await?;
-                    sqlx::query("SET maintenance_work_mem = '512MB'").execute(&mut *conn).await?;
-                    sqlx::query("SET lock_timeout = '60s'").execute(&mut *conn).await?;
-                    let ddl = format!(
-                        "CREATE INDEX IF NOT EXISTS \"{idx_name}\" ON public.embeddings_mp_default USING hnsw (embedding vector_cosine_ops) WITH (m = 32, ef_construction = 128) WHERE space_id = '{sid}'::uuid"
-                    );
-                    let build_res = sqlx::query(&ddl).execute(&mut *conn).await;
-                    let _ = conn.close().await;
-                    build_res?;
-                }
-                Ok(json!({"partial_hnsw_index": idx_name, "already_existed": already, "space_id": sid}))
+                self.build_space_hnsw_partial_online(auth.tenant_id, sid).await
             }
             _ => Err(StoreError::business("MTX-JOB-UNKNOWN", format!("unknown job kind '{kind}'"))),
         }
     }
 }
 
+
+fn is_safe_sql_ident(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 63 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn partial_hnsw_child_ident(idx_name: &str, part_table: &str) -> String {
+    let suffix = part_table.strip_prefix("embeddings_mp_default_").unwrap_or(part_table);
+    let clean: String = suffix.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(16).collect();
+    format!("{idx_name}_{clean}")
+}
+
+fn extract_pred_space_id(pred: &str) -> Option<Uuid> {
+    let s = pred.find('\'')?;
+    let e = pred[s + 1..].find('\'')? + s + 1;
+    Uuid::parse_str(&pred[s + 1..e]).ok()
+}
+
+async fn ensure_partial_hnsw_parent_shell(
+    conn: &mut sqlx::PgConnection,
+    idx_name: &str,
+    sid: Uuid,
+    max_indexes: i64,
+    parent_exists: bool,
+) -> SResult<Option<Value>> {
+    if !is_safe_sql_ident(idx_name) {
+        return Err(StoreError::internal(format!("unsafe index identifier '{idx_name}'")));
+    }
+    if !parent_exists {
+        if max_indexes <= 0 {
+            return Ok(Some(json!({
+                "partial_hnsw_index": idx_name,
+                "space_id": sid,
+                "skipped": "disabled",
+                "max_partial_hnsw_indexes": max_indexes,
+            })));
+        }
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_class c
+             JOIN pg_index ix ON ix.indexrelid = c.oid
+             JOIN pg_am am ON am.oid = c.relam
+             WHERE c.relkind = 'I' AND am.amname = 'hnsw' AND ix.indpred IS NOT NULL
+               AND c.relnamespace = 'public'::regnamespace
+               AND c.relname LIKE 'idx_emb_hnsw_%'",
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if count >= max_indexes {
+            return Ok(Some(json!({
+                "partial_hnsw_index": idx_name,
+                "space_id": sid,
+                "skipped": "quota_exceeded",
+                "partial_hnsw_count": count,
+                "max_partial_hnsw_indexes": max_indexes,
+            })));
+        }
+    }
+    let ddl = format!(
+        "CREATE INDEX IF NOT EXISTS \"{idx_name}\" ON ONLY public.embeddings_mp_default USING hnsw (embedding vector_cosine_ops) WITH (m = 32, ef_construction = 128) WHERE space_id = '{sid}'::uuid"
+    );
+    sqlx::query(&ddl).execute(&mut *conn).await?;
+    Ok(None)
+}
+
+async fn build_partial_hnsw_online_conn(
+    conn: &mut sqlx::PgConnection,
+    idx_name: &str,
+    sid: Uuid,
+    max_indexes: i64,
+) -> SResult<Value> {
+    sqlx::query("SET statement_timeout = '3600s'").execute(&mut *conn).await?;
+    sqlx::query("SET lock_timeout = '30s'").execute(&mut *conn).await?;
+    sqlx::query("SET maintenance_work_mem = '256MB'").execute(&mut *conn).await?;
+
+    let lock_key = format!("memtrace-partial-hnsw:{idx_name}");
+    let got_lock: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtextextended($1, 0))")
+        .bind(&lock_key)
+        .fetch_one(&mut *conn)
+        .await?;
+    if !got_lock {
+        return Ok(json!({"partial_hnsw_index": idx_name, "space_id": sid, "skipped": "in_progress"}));
+    }
+
+    let run_res = build_partial_hnsw_locked(conn, idx_name, sid, max_indexes).await;
+    let _ = sqlx::query("SELECT pg_advisory_unlock(hashtextextended($1, 0))")
+        .bind(&lock_key)
+        .execute(&mut *conn)
+        .await;
+    run_res
+}
+
+async fn build_partial_hnsw_locked(
+    conn: &mut sqlx::PgConnection,
+    idx_name: &str,
+    sid: Uuid,
+    max_indexes: i64,
+) -> SResult<Value> {
+    let parent_valid: Option<bool> = sqlx::query_scalar(
+        "SELECT ix.indisvalid FROM pg_class c
+         JOIN pg_index ix ON ix.indexrelid = c.oid
+         WHERE c.relname = $1 AND c.relnamespace = 'public'::regnamespace AND c.relkind = 'I'",
+    )
+    .bind(idx_name)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if parent_valid == Some(true) {
+        return Ok(json!({
+            "partial_hnsw_index": idx_name,
+            "space_id": sid,
+            "already_existed": true,
+            "online": true,
+            "skipped": false,
+            "indisvalid": true,
+        }));
+    }
+    let parent_exists = parent_valid.is_some();
+
+    sqlx::query("SELECT pg_advisory_lock(hashtextextended('memtrace-partial-hnsw-quota', 0))")
+        .execute(&mut *conn)
+        .await?;
+    let crit = ensure_partial_hnsw_parent_shell(conn, idx_name, sid, max_indexes, parent_exists).await;
+    let _ = sqlx::query("SELECT pg_advisory_unlock(hashtextextended('memtrace-partial-hnsw-quota', 0))")
+        .execute(&mut *conn)
+        .await;
+    if let Some(skip_json) = crit? {
+        return Ok(skip_json);
+    }
+
+    let parts: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname FROM pg_inherits i
+         JOIN pg_class c ON c.oid = i.inhrelid
+         WHERE i.inhparent = 'public.embeddings_mp_default'::regclass AND c.relkind IN ('r', 'p')
+         ORDER BY c.relname",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if parts.is_empty() {
+        return Err(StoreError::internal("embeddings_mp_default has no leaf partitions"));
+    }
+
+    let mut attached_now = 0usize;
+    for part in &parts {
+        if !is_safe_sql_ident(part) {
+            return Err(StoreError::internal(format!("unsafe partition name '{part}'")));
+        }
+        let child = partial_hnsw_child_ident(idx_name, part);
+        if !is_safe_sql_ident(&child) {
+            return Err(StoreError::internal(format!("unsafe child index name '{child}'")));
+        }
+        let child_state: Option<(bool, bool)> = sqlx::query_as(
+            "SELECT ix.indisvalid,
+                    EXISTS (
+                        SELECT 1 FROM pg_inherits pi
+                        JOIN pg_class p ON p.oid = pi.inhparent
+                        WHERE pi.inhrelid = c.oid AND p.relname = $2 AND p.relnamespace = 'public'::regnamespace
+                    ) AS attached
+             FROM pg_class c
+             JOIN pg_index ix ON ix.indexrelid = c.oid
+             WHERE c.relname = $1 AND c.relnamespace = 'public'::regnamespace AND c.relkind = 'i'",
+        )
+        .bind(&child)
+        .bind(idx_name)
+        .fetch_optional(&mut *conn)
+        .await?;
+
+        match child_state {
+            Some((true, true)) => {
+                attached_now += 1;
+                continue;
+            }
+            Some((true, false)) => {
+                let attach_sql = format!("ALTER INDEX public.\"{idx_name}\" ATTACH PARTITION public.\"{child}\"");
+                sqlx::query(&attach_sql).execute(&mut *conn).await?;
+                attached_now += 1;
+                continue;
+            }
+            Some((false, true)) => {
+                return Err(StoreError::internal(format!(
+                    "attached child index {child} is unexpectedly invalid"
+                )));
+            }
+            Some((false, false)) => {
+                let drop_sql = format!("DROP INDEX CONCURRENTLY IF EXISTS public.\"{child}\"");
+                sqlx::query(&drop_sql).execute(&mut *conn).await?;
+            }
+            None => {}
+        }
+
+        let create_sql = format!(
+            "CREATE INDEX CONCURRENTLY \"{child}\" ON public.\"{part}\" USING hnsw (embedding vector_cosine_ops) WITH (m = 32, ef_construction = 128) WHERE space_id = '{sid}'::uuid"
+        );
+        sqlx::query(&create_sql).execute(&mut *conn).await?;
+
+        let attach_sql = format!("ALTER INDEX public.\"{idx_name}\" ATTACH PARTITION public.\"{child}\"");
+        sqlx::query(&attach_sql).execute(&mut *conn).await?;
+        attached_now += 1;
+    }
+
+    let final_valid: Option<bool> = sqlx::query_scalar(
+        "SELECT ix.indisvalid FROM pg_class c
+         JOIN pg_index ix ON ix.indexrelid = c.oid
+         WHERE c.relname = $1 AND c.relnamespace = 'public'::regnamespace",
+    )
+    .bind(idx_name)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    if final_valid == Some(true) {
+        Ok(json!({
+            "partial_hnsw_index": idx_name,
+            "space_id": sid,
+            "already_existed": parent_exists,
+            "online": true,
+            "skipped": false,
+            "indisvalid": true,
+            "partitions_attached": attached_now,
+        }))
+    } else {
+        Err(StoreError::internal(format!(
+            "partial HNSW index {idx_name} is not valid after attaching {attached_now} partitions"
+        )))
+    }
+}
+
+async fn cleanup_orphan_partial_hnsw(pool: &sqlx::PgPool) -> SResult<Vec<String>> {
+    let rows = sqlx::query(
+        "SELECT c.relname, pg_get_expr(ix.indpred, ix.indrelid) AS pred
+         FROM pg_class c
+         JOIN pg_index ix ON ix.indexrelid = c.oid
+         JOIN pg_am am ON am.oid = c.relam
+         WHERE c.relkind = 'I' AND am.amname = 'hnsw' AND ix.indpred IS NOT NULL
+           AND c.relnamespace = 'public'::regnamespace
+           AND c.relname LIKE 'idx_emb_hnsw_%'",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let all_child_names: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname FROM pg_class c
+         WHERE c.relkind = 'i' AND c.relnamespace = 'public'::regnamespace
+           AND c.relname LIKE 'idx_emb_hnsw_%'",
+    )
+    .fetch_all(pool)
+    .await?;
+
+    let mut removed = Vec::new();
+    for r in rows {
+        let idx_name: String = r.try_get("relname")?;
+        let pred: Option<String> = r.try_get("pred")?;
+        if !is_safe_sql_ident(&idx_name) {
+            continue;
+        }
+        let Some(sid) = pred.as_deref().and_then(extract_pred_space_id) else {
+            continue;
+        };
+        let space_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public.spaces WHERE space_id = $1)")
+            .bind(sid)
+            .fetch_one(pool)
+            .await?;
+        if space_exists {
+            continue;
+        }
+
+        let mut conn = pool.acquire().await?;
+        let res = drop_one_orphan_index(&mut conn, &idx_name).await;
+        let _ = conn.close().await;
+        res?;
+
+        let prefix = format!("{idx_name}_");
+        for child in &all_child_names {
+            if child.starts_with(&prefix) && is_safe_sql_ident(child) {
+                let mut c2 = pool.acquire().await?;
+                let r2 = drop_unattached_index_concurrently(&mut c2, child).await;
+                let _ = c2.close().await;
+                r2?;
+            }
+        }
+        removed.push(idx_name);
+    }
+    Ok(removed)
+}
+
+async fn drop_unattached_index_concurrently(conn: &mut sqlx::PgConnection, child: &str) -> SResult<()> {
+    sqlx::query("SET statement_timeout = '3600s'").execute(&mut *conn).await?;
+    sqlx::query("SET lock_timeout = '30s'").execute(&mut *conn).await?;
+    let sql = format!("DROP INDEX CONCURRENTLY IF EXISTS public.\"{child}\"");
+    sqlx::query(&sql).execute(&mut *conn).await?;
+    Ok(())
+}
+
+async fn drop_one_orphan_index(conn: &mut sqlx::PgConnection, idx_name: &str) -> SResult<()> {
+    sqlx::query("SET statement_timeout = '60s'").execute(&mut *conn).await?;
+    sqlx::query("SET lock_timeout = '5s'").execute(&mut *conn).await?;
+    let sql = format!("DROP INDEX IF EXISTS public.\"{idx_name}\"");
+    sqlx::query(&sql).execute(&mut *conn).await?;
+    Ok(())
+}
+
+impl Engine {
+    pub async fn build_space_hnsw_partial_online(&self, tenant_id: Uuid, sid: Uuid) -> SResult<Value> {
+        let idx_name = crate::engine::partial_hnsw_index_name(tenant_id, sid);
+        let mut conn = self.store.admin_pool.acquire().await?;
+        let res = build_partial_hnsw_online_conn(&mut conn, &idx_name, sid, self.config.max_partial_hnsw_indexes).await;
+        let _ = conn.close().await;
+        res
+    }
+
+    pub async fn cleanup_orphan_partial_hnsw_indexes(&self) -> SResult<Vec<String>> {
+        cleanup_orphan_partial_hnsw(&self.store.admin_pool).await
+    }
+}

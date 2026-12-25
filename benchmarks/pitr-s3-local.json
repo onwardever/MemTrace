@@ -1,0 +1,61 @@
+{
+  "suite": "MemTrace S3 (MinIO) base backup + continuous WAL archive + PITR to target timestamp",
+  "scope_boundary": "Single Docker host (MinIO container on an isolated bridge network, PG 18 source and separate PG 18 restore containers). Verifies base backup, WAL archiving, point-in-time recovery excluding post-target commits, promotion, archive_mode=off isolation, and memtrace doctor 17/17 on restored data. Not a multi-AZ object store durability SLA or cross-region DR drill.",
+  "started_at": "2026-12-25T06:59:43.084348+00:00",
+  "overall_ok": true,
+  "postgres_server_version": "18.6 (Debian 18.6-1.pgdg11+2)",
+  "shared_preload_libraries": "pg_textsearch,pg_stat_statements",
+  "memtrace_binary_version": "memtrace 0.1.0",
+  "source_doctor": {
+    "ok": true,
+    "checks_total": 17,
+    "checks_passed": 17,
+    "extensions": {
+      "btree_gist": "1.8",
+      "pg_textsearch": "1.7.0",
+      "pgcrypto": "1.4",
+      "plpgsql": "1.0",
+      "vector": "1.0.0"
+    }
+  },
+  "base_backup_seconds": 6.827,
+  "base_backup_output_tail": [],
+  "backup_id": "20261225T065951",
+  "target_time_utc": "2026-12-25 07:00:00.333905+00:00",
+  "wal_archive_wait_seconds": 2.294,
+  "last_archived_wal_before_restore": "000000010000000000000004",
+  "restore_download_seconds": 0.53,
+  "recovery_replay_to_promote_seconds": 7.514,
+  "pitr_rto_seconds": 8.295,
+  "post_restore_doctor_seconds": 0.166,
+  "restored_doctor": {
+    "exit_code": 0,
+    "ok": true,
+    "checks_total": 17,
+    "checks_passed": 17,
+    "failed_checks": [],
+    "extensions": {
+      "btree_gist": "1.8",
+      "pg_textsearch": "1.7.0",
+      "pgcrypto": "1.4",
+      "plpgsql": "1.0",
+      "vector": "1.0.0"
+    }
+  },
+  "restored_rows": {
+    "t1": 2,
+    "t2": 2,
+    "t3": 0
+  },
+  "source_t3_rows_after_restore": 2,
+  "restored_is_in_recovery": false,
+  "restored_archive_mode": "off",
+  "restored_data_checksums": "on",
+  "s3_stats": {
+    "s3_objects_total": 7,
+    "s3_wal_objects": 5,
+    "s3_base_backup_objects": 2,
+    "s3_total_bytes": 71660702
+  },
+  "finished_at": "2026-12-25T07:00:16.282544+00:00"
+}

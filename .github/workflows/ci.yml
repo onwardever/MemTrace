@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned pgvector and pg_textsearch sources
+        run: bash scripts/fetch-vendor.sh
+
+      - name: Build PostgreSQL 17 and 18 extension images
+        run: |
+          set -euo pipefail
+          docker build -f deploy/docker/Dockerfile.postgres --build-arg PG_BASE=public.ecr.aws/docker/library/postgres:17 --build-arg PG_MAJOR=17 -t memtrace/pg:17 .
+          docker build -f deploy/docker/Dockerfile.postgres --build-arg PG_BASE=public.ecr.aws/docker/library/postgres:18 --build-arg PG_MAJOR=18 -t memtrace/pg:18 .
+
+      - name: Start PG17, PG18 and zot on mt-ci network
+        run: |
+          set -euo pipefail
+          docker network create mt-ci
+          docker run -d --name memtrace-pg17 --network mt-ci -p 127.0.0.1:15417:5432 \
+            -e POSTGRES_PASSWORD=postgres memtrace/pg:17 \
+            -c shared_preload_libraries=pg_textsearch,pg_stat_statements -c max_connections=300
+          docker run -d --name memtrace-pg18 --network mt-ci \
+            -e POSTGRES_PASSWORD=postgres memtrace/pg:18 \
+            -c shared_preload_libraries=pg_textsearch,pg_stat_statements -c max_connections=300
+          docker run -d --name memtrace-zot --network mt-ci ghcr.io/project-zot/zot:v2.1.23 serve /etc/zot/config.json
+          for i in $(seq 1 60); do
+            if docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 \
+              && docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1
+          docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1
+
+      - name: Build Rust build container
+        run: docker build -f deploy/docker/Dockerfile.rust-dev -t memtrace/rust-dev:ci .
+
+      - name: Run workspace build, clippy -D warnings, full tests and CLI E2E smoke
+        run: |
+          set -euo pipefail
+          docker run --rm --network mt-ci \
+            -v "$PWD:/work" -w /work \
+            -e CARGO_HTTP_MULTIPLEXING=false -e CARGO_BUILD_JOBS=4 \
+            -e SKIP_DEPLOY_VALIDATE=1 -e TEST_THREADS=4 \
+            -e RUST_LOG=warn -e MEMTRACE_SMOKE_REPORT=/tmp/cli-e2e.json \
+            memtrace/rust-dev:ci bash -c '
+              set -euo pipefail
+              cargo clippy --version || rustup component add clippy
+              cargo build --workspace
+              bash scripts/verify-all.sh
+              python3 scripts/smoke_cli_e2e.py
+            '
+
+      - name: Host release migrate, doctor and HTTP serve smoke for SDKs
+        run: |
+          set -euo pipefail
+          export DATABASE_URL="postgres://postgres:postgres@127.0.0.1:15417/mt_sdk_ci"
+          ./target/release/memtrace migrate
+          ./target/release/memtrace doctor
+          export MEMTRACE_LISTEN=127.0.0.1:18766
+          export MEMTRACE_PUBLIC_BASE_URL=http://127.0.0.1:18766
+          export MEMTRACE_BEARER_TOKEN=sdk-owner-token-abcdef1234567890
+          export MEMTRACE_DATA_DIR=/tmp/mt-sdk-ci-data
+          ./target/release/memtrace serve --listen 127.0.0.1:18766 > /tmp/memtrace-serve.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18766/healthz >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:18766/healthz
+          export MEMTRACE_TEST_URL=http://127.0.0.1:18766
+          export MEMTRACE_TEST_TOKEN=sdk-owner-token-abcdef1234567890
+          python3 -m unittest discover -s sdk/python/tests -v
+          node --test sdk/typescript/test/memtrace.test.mjs
+
+      - name: TypeScript strict declaration check
+        run: npx -y -p typescript@5.9.3 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext sdk/typescript/memtrace.d.ts sdk/typescript/memtrace.d.mts
+
+      - name: Deployment manifest validation
+        run: |
+          set -euo pipefail
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install --user pyyaml
+          python3 scripts/validate-deployments.py
+
+  security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify stable toolchain and non-AVX-512 flags (RUSTSEC-2026-0620 scope)
+        run: |
+          set -euo pipefail
+          rustc -vV | tee /tmp/rustc-vv.txt
+          if grep -q "nightly" /tmp/rustc-vv.txt; then
+            echo "RUSTSEC-2026-0620 ignore assumes stable rustc (no AVX-512 nightly backend)" >&2
+            exit 1
+          fi
+          case "${RUSTFLAGS:-}" in
+            *avx512*)
+              echo "RUSTFLAGS must not enable avx512 flags under the RUSTSEC-2026-0620 scope" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: cargo-deny advisories, licenses, bans and sources
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories licenses bans sources

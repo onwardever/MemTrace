@@ -78,7 +78,15 @@ kubectl apply -k deploy/cnpg/
 
 ## 5. 在线大空间部分 HNSW 索引说明（运维注意）
 
-MemTrace 对超过 `small_space_exact_threshold`（默认 4096）的空间会在后台投递 `build_space_hnsw_partial` 任务，由 worker 执行 `CREATE INDEX IF NOT EXISTS ... WHERE space_id = ...`（`m=32, ef_construction=128`）以消除共享 HNSW 上的跨空间图稀释。注意 PG 对**分区父表不允许 `CREATE INDEX CONCURRENTLY`**，worker 构建期会对分区父表短暂持有 `ShareLock`（阻塞写入直到建完，30k 向量本地实测约 15s）。超大存量空间的上线操作建议：低峰期执行，或先用 `CREATE INDEX CONCURRENTLY` 在各物理分区子表建局部索引后 `ALTER INDEX ... ATTACH PARTITION` 挂载，再跑 worker 幂等确认。
+MemTrace 对超过 `small_space_exact_threshold`（默认 4096）的空间会在后台投递 `build_space_hnsw_partial` 任务（受 `max_partial_hnsw_indexes` 与 `partial_hnsw_build_enabled` 控制）以消除共享 HNSW 上的跨空间图稀释。PG 对分区父表本身不允许 `CREATE INDEX CONCURRENTLY`，因此 worker 采用**在线分区子索引并发构建**（`crates/memtrace-store/src/ops.rs`）：
+
+1. 在独立连接上获取该索引级会话 advisory 锁（`pg_try_advisory_lock`，已并发在建则返回 `skipped: "in_progress"` 让任务成功结束）；
+2. 通过短临界区全局 advisory 锁保护配额检查与 `CREATE INDEX IF NOT EXISTS ... ON ONLY public.embeddings_mp_default` 空壳创建（空壳 `indisvalid=false`，优化器不会选用，`ON ONLY` 不扫描任何数据行，仅短暂持有 `SHARE UPDATE EXCLUSIVE` 锁）；
+3. 对 4 个物理分区子表逐个执行 **`CREATE INDEX CONCURRENTLY`（`m=32, ef_construction=128`, `WHERE space_id='<uuid>'::uuid`）** 后 `ALTER INDEX ... ATTACH PARTITION`；上次失败残留的未挂载无效子索引先 `DROP INDEX CONCURRENTLY IF EXISTS` 再重建；全部 4 个分区挂载后父索引 `indisvalid` 自动变为 `true`；
+4. **配额上限熔断**：新建部分索引前统计父级部分 HNSW 索引（`relkind='I'`、`am=hnsw`、`indpred IS NOT NULL`）数量，达到 `max_partial_hnsw_indexes`（默认 **256**，TOML `max_partial_hnsw_indexes` 或环境变量 `MEMTRACE_MAX_PARTIAL_HNSW_INDEXES` 可配，0 表示禁止新建）时任务返回成功但 `checkpoint.result.skipped = "quota_exceeded"`（**不会死信重试风暴**），该空间检索回退共享 HNSW + `relaxed_order`；已存在索引的幂等确认不受配额限制；
+5. **孤儿索引自动回收**：后台 worker 约每 60 秒调用 `cleanup_orphan_partial_hnsw_indexes()`，对父索引谓词中的 `space_id` 在 `public.spaces` 已不存在的孤儿索引执行在线回收（先删除父索引外壳以毫秒级目录操作解除全部已挂载子索引，再 `DROP INDEX CONCURRENTLY` 清理未挂载残留子索引；父索引删除设 `lock_timeout='5s'`，拿不到锁就本轮放弃下轮再试，不阻塞锁队列）；同名空间仍可后续重建，重入安全。
+
+会话级 `statement_timeout='3600s'`、`maintenance_work_mem='256MB'` 仅作用于专用连接并在结束时关闭物理连接，不泄漏回连接池。超大空间首次上线仍建议在业务低峰期滚动触发。
 
 ## 6. 校验、已实测范围与回退
 

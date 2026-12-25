@@ -1,0 +1,45 @@
+# Build context is the repository root.
+# Prebuilt Patroni image on top of the MemTrace PostgreSQL image (pgvector + pg_textsearch prebuilt).
+# Build prerequisite: build memtrace/pg:18 first (docker build -f deploy/docker/Dockerfile.postgres -t memtrace/pg:18 .).
+ARG PG_BASE=memtrace/pg:18
+
+FROM ${PG_BASE}
+
+ARG PATRONI_VERSION=4.1.6
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG DEBIAN_MIRROR=""
+
+USER root
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    printf 'Acquire::Retries=4;\nAcquire::http::Timeout=15;\nAcquire::https::Timeout=15;\n' > /etc/apt/apt.conf.d/99patroni-build; \
+    CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"; \
+    if [ -n "${DEBIAN_MIRROR}" ]; then \
+      DEB_HOSTPART="${DEBIAN_MIRROR#*://}"; DEB_BASE="http://${DEB_HOSTPART%/}"; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME} main" > /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian-security ${CODENAME}-security main" >> /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME}-updates main" >> /etc/apt/sources.list; \
+      rm -f /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    if [ -f /etc/apt/sources.list.d/pgdg.list ]; then \
+      sed -i 's|^deb http://|deb http://|' /etc/apt/sources.list.d/pgdg.list; \
+      mv /etc/apt/sources.list.d/pgdg.list /tmp/pgdg.list.bak; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3 python3-venv python3-pip curl ca-certificates; \
+    rm -rf /var/lib/apt/lists/*; \
+    mv /tmp/pgdg.list.bak /etc/apt/sources.list.d/pgdg.list 2>/dev/null || true; \
+    python3 -m venv /opt/patroni-venv; \
+    /opt/patroni-venv/bin/pip install --no-cache-dir --retries 5 --timeout 30 --index-url "${PIP_INDEX_URL}" \
+      "patroni[etcd3,psycopg3]==${PATRONI_VERSION}"; \
+    chmod -R a+rX /opt/patroni-venv; \
+    chmod 0755 /opt/patroni-venv/bin
+
+COPY deploy/patroni/post_bootstrap.sh /usr/local/bin/memtrace-post-bootstrap.sh
+RUN chmod 0755 /usr/local/bin/memtrace-post-bootstrap.sh
+
+ENV PATH="/opt/patroni-venv/bin:${PATH}"
+USER postgres
+ENTRYPOINT ["/opt/patroni-venv/bin/patroni"]
+CMD ["/etc/patroni/patroni.yml"]

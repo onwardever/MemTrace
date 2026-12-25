@@ -1,0 +1,66 @@
+{
+  "suite": "MemTrace Patroni 3-node synchronous HA failover through HAProxy",
+  "scope_boundary": "Single Docker host (3 Patroni containers + 3 etcd containers + HAProxy); not physical 3-AZ network partition. RPO measured as acknowledged synchronous commits lost.",
+  "started_at": "2026-12-25T06:43:48.123502+00:00",
+  "overall_ok": true,
+  "cold_start_cluster_ready_seconds": 124.217,
+  "pre_fault": {
+    "members": [
+      [
+        "patroni-1",
+        "leader",
+        "running"
+      ],
+      [
+        "patroni-2",
+        "replica",
+        "streaming"
+      ],
+      [
+        "patroni-3",
+        "sync_standby",
+        "streaming"
+      ]
+    ],
+    "preload_libraries": "pg_textsearch,pg_stat_statements",
+    "memtrace_extensions_count": 4,
+    "synchronous_standby_names": "\"patroni-3\"",
+    "rw_is_in_recovery": false,
+    "ro_is_in_recovery": true
+  },
+  "killed_leader_container": "memtrace-patroni-1",
+  "initial_leader": "patroni-1",
+  "new_leader": "patroni-3",
+  "leader_changed": true,
+  "write_rto_seconds": 22.479,
+  "failed_write_attempts_during_failover": 24,
+  "acked_pre_kill_rows_before_fault": 40,
+  "pre_kill_wal_lsn_before_fault": "0/403B610",
+  "missing_pre_kill_committed_rows_after_failover": 0,
+  "rpo_acknowledged_commits_lost": 0,
+  "expected_total_rows": 61,
+  "total_rows_on_new_leader": 61,
+  "post_failover_rows_verified_on_ro": true,
+  "synchronous_standby_names_after_failover": "\"patroni-2\"",
+  "extensions_intact_after_failover": true,
+  "old_primary_rejoined_all_3_streaming": true,
+  "old_primary_rejoin_seconds": 4.833,
+  "members_after_recovery": [
+    [
+      "patroni-1",
+      "replica",
+      "streaming"
+    ],
+    [
+      "patroni-2",
+      "sync_standby",
+      "streaming"
+    ],
+    [
+      "patroni-3",
+      "leader",
+      "running"
+    ]
+  ],
+  "finished_at": "2026-12-25T06:46:20.503338+00:00"
+}

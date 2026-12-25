@@ -23,6 +23,7 @@ pub struct EngineConfig {
     pub small_space_exact_threshold: i64,
     pub hnsw_ef_search: i32,
     pub partial_hnsw_build_enabled: bool,
+    pub max_partial_hnsw_indexes: i64,
 }
 
 impl Default for EngineConfig {
@@ -37,6 +38,7 @@ impl Default for EngineConfig {
             small_space_exact_threshold: 4096,
             hnsw_ef_search: 256,
             partial_hnsw_build_enabled: true,
+            max_partial_hnsw_indexes: 256,
         }
     }
 }

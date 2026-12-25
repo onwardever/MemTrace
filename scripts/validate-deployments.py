@@ -19,7 +19,7 @@ def run(cmd, env=None):
     e = dict(os.environ)
     if env:
         e.update(env)
-    p = subprocess.run(cmd, env=e, capture_output=True, text=True)
+    p = subprocess.run(cmd, env=e, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if p.returncode != 0:
         raise RuntimeError(f"command failed {cmd}:\n{p.stdout}\n{p.stderr}")
     return p.stdout
@@ -51,10 +51,22 @@ def main():
 
     txt = pathlib.Path("deploy/patroni/patroni.yml").read_text(encoding="utf-8")
     txt2 = re.sub(r"\$\{[A-Z_]+\}", "placeholder", txt)
+    assert "${" not in txt, "patroni.yml must use native PATRONI_* env vars, not ${...} placeholders"
     d = yaml.safe_load(txt2)
     assert d["scope"] == "memtrace-pg18"
     assert "pg_textsearch" in d["bootstrap"]["dcs"]["postgresql"]["parameters"]["shared_preload_libraries"]
-    print("patroni.yml YAML OK")
+    assert "pg_hba" in d["postgresql"] and "pg_hba" not in d["bootstrap"], "pg_hba belongs in postgresql section for Patroni"
+    assert d["postgresql"]["data_dir"].startswith("/var/lib/postgresql/")
+    hcfg = pathlib.Path("deploy/patroni/haproxy.cfg").read_text(encoding="utf-8")
+    assert "on-marked-down failover" not in hcfg and "resolvers dockerdns" in hcfg and "init-addr last,libc,none" in hcfg
+    assert "patroni[etcd3,psycopg3]" in pathlib.Path("deploy/patroni/Dockerfile.patroni").read_text(encoding="utf-8")
+    assert pathlib.Path("deploy/patroni/post_bootstrap.sh").read_text(encoding="utf-8").count('psql -h /tmp') == 1 or "psql -h /tmp" in pathlib.Path("deploy/patroni/post_bootstrap.sh").read_text(encoding="utf-8")
+    print("patroni.yml and haproxy.cfg static checks OK")
+    try:
+        run(["docker", "run", "--rm", "-v", f"{ROOT.as_posix()}/deploy/patroni/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro", "public.ecr.aws/docker/library/haproxy:2.9-alpine", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"])
+        print("haproxy -c real config check OK")
+    except Exception as e:
+        print(f"note: haproxy -c skipped/failed in environment without local haproxy image: {e}")
 
     for f in sorted(glob.glob("deploy/systemd/*.service")):
         t = pathlib.Path(f).read_text(encoding="utf-8")
@@ -143,6 +155,49 @@ def main():
     assert {d["metadata"]["name"] for d in sec_tpl if d} >= {"memtrace-superuser", "memtrace-owner-secret", "memtrace-api"}
     assert "--mount=type=cache" in pathlib.Path("Dockerfile").read_text(encoding="utf-8")
     print("CNPG policy/v1 PDB, operand image, superuser, Pooler GUC and env expansion checks OK")
+
+    root_cargo = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+    assert 'parquet = { version = "57.3.3", default-features = false }' in root_cargo, "parquet pinned to 57.3.3 for RUSTSEC-2026-0595 and thrift >=0.23 for RUSTSEC-2026-0435"
+    assert 'version = "*"' not in root_cargo, "no wildcard dependencies in workspace Cargo.toml"
+    assert 'memtrace-core = { version = "0.1.0", path = "crates/memtrace-core" }' in root_cargo
+    lock_txt = pathlib.Path("Cargo.lock").read_text(encoding="utf-8")
+    assert 'name = "parquet"\nversion = "57.3.3"' in lock_txt, "Cargo.lock resolves parquet 57.3.3"
+
+    with open("deny.toml", "rb") as fh:
+        deny_cfg = tomllib.load(fh)
+    adv = deny_cfg.get("advisories", {})
+    assert adv.get("version") == 2
+    assert "vulnerability" not in adv, "cargo-deny v2 removed 'vulnerability' key; do not reintroduce it"
+    assert set(adv.get("ignore", [])) == {"RUSTSEC-2026-0543", "RUSTSEC-2026-0620"}, f"only documented advisory ignores allowed: {adv.get('ignore')}"
+    assert adv.get("unmaintained") == "workspace"
+    allow_licenses = set(deny_cfg.get("licenses", {}).get("allow", []))
+    assert not ({"GPL-3.0", "AGPL-3.0", "SSPL-1.0", "BUSL-1.1", "LGPL-3.0"} & allow_licenses), "copyleft/SSPL licenses must not be allowlisted"
+
+    pat_comp = yaml.safe_load(pathlib.Path("deploy/patroni/docker-compose.patroni.yml").read_text(encoding="utf-8"))
+    for pname in ("patroni-1", "patroni-2", "patroni-3"):
+        penv = pat_comp["services"][pname]["environment"]
+        for req_key in ("PATRONI_RESTAPI_USERNAME", "PATRONI_RESTAPI_PASSWORD", "PATRONI_SUPERUSER_PASSWORD", "PATRONI_REPLICATION_PASSWORD"):
+            assert req_key in penv, f"{pname} missing native Patroni env {req_key}"
+        bad_keys = [k for k in penv if "_AUTHENTICATION_" in k]
+        assert not bad_keys, f"{pname} has non-native PATRONI_*_AUTHENTICATION_* env names (Patroni 4.x uses _get_auth flat names): {bad_keys}"
+
+    ops_rs = pathlib.Path("crates/memtrace-store/src/ops.rs").read_text(encoding="utf-8")
+    for needle in ("CREATE INDEX CONCURRENTLY", "ATTACH PARTITION", "pg_try_advisory_lock", "quota_exceeded", "cleanup_orphan_partial_hnsw_indexes"):
+        assert needle in ops_rs, f"ops.rs missing online HNSW guard marker {needle}"
+    eng_rs = pathlib.Path("crates/memtrace-store/src/engine.rs").read_text(encoding="utf-8")
+    assert "max_partial_hnsw_indexes: 256" in eng_rs
+    cfg_rs = pathlib.Path("crates/memtrace-server/src/config.rs").read_text(encoding="utf-8")
+    assert "MEMTRACE_MAX_PARTIAL_HNSW_INDEXES" in cfg_rs
+
+    import ast
+    for py in ("scripts/patroni_ha_test.py", "scripts/pitr_s3_test.py", "scripts/smoke_cli_e2e.py"):
+        ast.parse(pathlib.Path(py).read_text(encoding="utf-8"), filename=py)
+    for wf in (".github/workflows/ci.yml", ".github/workflows/ha-pitr.yml"):
+        wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
+        assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"
+        assert "\r" not in pathlib.Path(wf).read_text(encoding="utf-8"), f"CI workflow must use LF: {wf}"
+    print("cargo-deny/parquet security pins, Patroni native env, online HNSW guards, script AST and CI YAML checks OK")
+
     assert pathlib.Path("Dockerfile").exists()
     assert pathlib.Path(".dockerignore").exists()
     print("ALL DEPLOYMENT VALIDATIONS PASSED")

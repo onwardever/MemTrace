@@ -10,3 +10,4 @@ enable_worker = true
 worker_poll_ms = 400
 data_residency_local_only = true
 hnsw_ef_search = 256
+max_partial_hnsw_indexes = 256

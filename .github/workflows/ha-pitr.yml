@@ -1,0 +1,82 @@
+name: HA and PITR drills
+
+# Heavy container drills (3-node Patroni + etcd + HAProxy, and MinIO S3 PITR).
+# Run manually or on the weekly schedule so they do not contend with per-push builds.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  patroni-ha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PATRONI_PG_BASE: memtrace/pg:18
+      PATRONI_REST_PASSWORD: PatroniRestPw_7f8e9d6c5b
+      POSTGRES_SUPERUSER_PASSWORD: PatroniSuperPw_1a2b3c4d5e6f
+      POSTGRES_REPLICATION_PASSWORD: PatroniReplPw_9z8y7x6w5v
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Python dependencies
+        run: python3 -m pip install --user psycopg2-binary pyyaml
+
+      - name: Fetch pinned extension sources and build PG 18 image
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-vendor.sh
+          docker build -f deploy/docker/Dockerfile.postgres --build-arg PG_BASE=public.ecr.aws/docker/library/postgres:18 --build-arg PG_MAJOR=18 -t memtrace/pg:18 .
+
+      - name: Build Patroni image and start 3-node cluster
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/patroni/docker-compose.patroni.yml build
+          docker compose -f deploy/patroni/docker-compose.patroni.yml up -d --no-build
+
+      - name: Run failover drill
+        run: python3 scripts/patroni_ha_test.py
+
+      - name: Always tear down Patroni stack
+        if: always()
+        run: docker compose -f deploy/patroni/docker-compose.patroni.yml down -v --remove-orphans
+
+  s3-pitr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch vendor sources and build CNPG operand image with barman-cloud
+        run: |
+          set -euo pipefail
+          bash scripts/fetch-vendor.sh
+          docker build -f deploy/docker/Dockerfile.cnpg -t memtrace/pg-cnpg:18 .
+
+      - name: Build Rust build container and release binary
+        run: |
+          set -euo pipefail
+          docker build -f deploy/docker/Dockerfile.rust-dev -t memtrace/rust-dev:ci .
+          docker run --rm -v "$PWD:/work" -w /work -e CARGO_HTTP_MULTIPLEXING=false -e CARGO_BUILD_JOBS=4 \
+            memtrace/rust-dev:ci bash -c 'cargo build --release --workspace'
+
+      - name: Stage fresh release binary in volume and run PITR drill
+        run: |
+          set -euo pipefail
+          docker volume create mt-pitr-bin
+          docker run --rm --entrypoint bash \
+            -v mt-pitr-bin:/dst -v "$PWD/target/release/memtrace:/src/memtrace:ro" \
+            memtrace/rust-dev:ci -c 'mkdir -p /dst/release && cp /src/memtrace /dst/release/memtrace && chmod 0755 /dst/release/memtrace'
+          python3 scripts/pitr_s3_test.py --client-image memtrace/rust-dev:ci --target-volume mt-pitr-bin --binary-path /target-cache/release/memtrace
+
+      - name: Always clean leftover PITR resources
+        if: always()
+        run: |
+          docker rm -f memtrace-pitr-client memtrace-pitr-restored memtrace-pitr-src memtrace-pitr-minio 2>/dev/null || true
+          docker network rm memtrace-pitr-net 2>/dev/null || true
+          docker volume rm mt-pitr-bin 2>/dev/null || true

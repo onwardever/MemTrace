@@ -383,7 +383,7 @@ Box::pin(async move {
                                 .bind(hnsw_ef_c.to_string())
                                 .execute(&mut *conn)
                                 .await?;
-                            if self.config.partial_hnsw_build_enabled {
+                            if self.config.partial_hnsw_build_enabled && self.config.max_partial_hnsw_indexes != 0 {
                                 let pc_key = format!("{sid}:{emb_prof_id}");
                                 if self.partial_hnsw_enqueue_cache.get(&pc_key).is_none() {
                                     let dedupe = format!("partial_hnsw:{sid}");

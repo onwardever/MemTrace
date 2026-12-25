@@ -1,3 +1,28 @@
+name: memtrace-patroni
+
+x-patroni-common: &patroni-common
+  build:
+    context: ../..
+    dockerfile: deploy/patroni/Dockerfile.patroni
+    args:
+      PG_BASE: ${PATRONI_PG_BASE:-memtrace/pg:18}
+      PATRONI_VERSION: ${PATRONI_VERSION:-4.1.6}
+      PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+      DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
+  image: memtrace/patroni:18
+  user: postgres
+  restart: unless-stopped
+  command: ["/etc/patroni/patroni.yml"]
+  volumes:
+    - ./patroni.yml:/etc/patroni/patroni.yml:ro
+  networks: [patroni-net]
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8008/liveness"]
+    interval: 5s
+    timeout: 3s
+    retries: 30
+    start_period: 30s
+
 services:
   etcd-1:
     image: quay.io/coreos/etcd:v3.5.15
@@ -5,6 +30,13 @@ services:
     volumes:
       - etcd1:/etcd-data
     networks: [patroni-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   etcd-2:
     image: quay.io/coreos/etcd:v3.5.15
@@ -12,6 +44,13 @@ services:
     volumes:
       - etcd2:/etcd-data
     networks: [patroni-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   etcd-3:
     image: quay.io/coreos/etcd:v3.5.15
@@ -19,71 +58,81 @@ services:
     volumes:
       - etcd3:/etcd-data
     networks: [patroni-net]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
 
   patroni-1:
-    build:
-      context: ../..
-      dockerfile: deploy/docker/Dockerfile.postgres
-      args:
-        PG_BASE: public.ecr.aws/docker/library/postgres:18
-        PG_MAJOR: "18"
-    image: memtrace/pg:18-patroni
-    user: root
-    entrypoint: ["/bin/sh", "-c", "apt-get update && apt-get install -y --no-install-recommends patroni python3-etcd3 python3-psycopg2 && chown -R postgres:postgres /var/lib/postgresql /scripts && exec su -s /bin/bash postgres -c 'patroni /etc/patroni/patroni.yml'"]
+    <<: *patroni-common
+    container_name: memtrace-patroni-1
     environment:
       PATRONI_NAME: patroni-1
-      PATRONI_REST_USER: admin
-      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
-      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
-      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
+      PATRONI_RESTAPI_CONNECT_ADDRESS: "patroni-1:8008"
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: "patroni-1:5432"
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_REST_USER:-admin}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
     volumes:
       - ./patroni.yml:/etc/patroni/patroni.yml:ro
-      - ./post_bootstrap.sh:/scripts/post_bootstrap.sh:ro
       - p1data:/var/lib/postgresql
-    networks: [patroni-net]
-    depends_on: [etcd-1, etcd-2, etcd-3]
+    depends_on:
+      etcd-1:
+        condition: service_healthy
+      etcd-2:
+        condition: service_healthy
+      etcd-3:
+        condition: service_healthy
 
   patroni-2:
-    image: memtrace/pg:18-patroni
-    user: root
-    entrypoint: ["/bin/sh", "-c", "apt-get update && apt-get install -y --no-install-recommends patroni python3-etcd3 python3-psycopg2 && chown -R postgres:postgres /var/lib/postgresql /scripts && exec su -s /bin/bash postgres -c 'patroni /etc/patroni/patroni.yml'"]
+    <<: *patroni-common
+    container_name: memtrace-patroni-2
     environment:
       PATRONI_NAME: patroni-2
-      PATRONI_REST_USER: admin
-      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
-      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
-      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
+      PATRONI_RESTAPI_CONNECT_ADDRESS: "patroni-2:8008"
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: "patroni-2:5432"
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_REST_USER:-admin}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
     volumes:
       - ./patroni.yml:/etc/patroni/patroni.yml:ro
-      - ./post_bootstrap.sh:/scripts/post_bootstrap.sh:ro
       - p2data:/var/lib/postgresql
-    networks: [patroni-net]
-    depends_on: [patroni-1]
+    depends_on:
+      patroni-1:
+        condition: service_started
 
   patroni-3:
-    image: memtrace/pg:18-patroni
-    user: root
-    entrypoint: ["/bin/sh", "-c", "apt-get update && apt-get install -y --no-install-recommends patroni python3-etcd3 python3-psycopg2 && chown -R postgres:postgres /var/lib/postgresql /scripts && exec su -s /bin/bash postgres -c 'patroni /etc/patroni/patroni.yml'"]
+    <<: *patroni-common
+    container_name: memtrace-patroni-3
     environment:
       PATRONI_NAME: patroni-3
-      PATRONI_REST_USER: admin
-      PATRONI_REST_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
-      POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
-      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
+      PATRONI_RESTAPI_CONNECT_ADDRESS: "patroni-3:8008"
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: "patroni-3:5432"
+      PATRONI_RESTAPI_USERNAME: ${PATRONI_REST_USER:-admin}
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_REST_PASSWORD:?set PATRONI_REST_PASSWORD}
+      PATRONI_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set POSTGRES_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?set POSTGRES_REPLICATION_PASSWORD}
     volumes:
       - ./patroni.yml:/etc/patroni/patroni.yml:ro
-      - ./post_bootstrap.sh:/scripts/post_bootstrap.sh:ro
       - p3data:/var/lib/postgresql
-    networks: [patroni-net]
-    depends_on: [patroni-1]
+    depends_on:
+      patroni-1:
+        condition: service_started
 
   haproxy:
     image: public.ecr.aws/docker/library/haproxy:2.9-alpine
+    container_name: memtrace-patroni-haproxy
+    restart: unless-stopped
     volumes:
       - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
-      - "127.0.0.1:5000:5000"
-      - "127.0.0.1:5001:5001"
+      - "127.0.0.1:${PATRONI_HAPROXY_RW_PORT:-15432}:5000"
+      - "127.0.0.1:${PATRONI_HAPROXY_RO_PORT:-15433}:5001"
     networks: [patroni-net]
     depends_on: [patroni-1, patroni-2, patroni-3]
 

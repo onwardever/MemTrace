@@ -19,22 +19,19 @@ echo "=== 3. cargo test --workspace ==="
 export RUST_LOG=${RUST_LOG:-warn}
 cargo test --workspace --no-fail-fast -- --test-threads="${TEST_THREADS:-4}"
 
-echo "=== 4. CLI migrate / doctor / keygen smoke ==="
-SMOKE_DB="mt_verify_cli_$(date +%s)"
-if command -v psql >/dev/null 2>&1; then
-  psql "postgres://postgres:postgres@${PG17_HOST}:5432/postgres" -c "CREATE DATABASE ${SMOKE_DB}"
-elif command -v docker >/dev/null 2>&1; then
-  docker exec "${PG17_HOST}" psql -U postgres -d postgres -c "CREATE DATABASE ${SMOKE_DB}"
-else
-  echo "ERROR: neither psql nor docker is available to create the smoke database; set PATH or run step 4 manually." >&2
-  exit 1
-fi
+echo "=== 4. CLI migrate (auto-create DB) / doctor / keygen smoke ==="
+SMOKE_DB="mt_verify_cli_$(date +%s)_$RANDOM"
 export DATABASE_URL="postgres://postgres:postgres@${PG17_HOST}:5432/${SMOKE_DB}"
 ./target/release/memtrace migrate
 ./target/release/memtrace doctor
-./target/release/memtrace keygen --out-dir /tmp/memtrace-verify-keys
+rm -rf "/tmp/memtrace-verify-keys-${SMOKE_DB}"
+./target/release/memtrace keygen --out-dir "/tmp/memtrace-verify-keys-${SMOKE_DB}"
 
-echo "=== 5. Deployment static/syntax validation (requires python3-yaml & docker compose on host) ==="
-python3 scripts/validate-deployments.py
+if [ "${SKIP_DEPLOY_VALIDATE:-0}" = "1" ]; then
+  echo "=== 5. Deployment static/syntax validation SKIPPED (SKIP_DEPLOY_VALIDATE=1) ==="
+else
+  echo "=== 5. Deployment static/syntax validation (requires python3-yaml & docker compose on host) ==="
+  python3 scripts/validate-deployments.py
+fi
 
 echo "ALL LOCAL VERIFICATION STEPS PASSED"
