@@ -1,0 +1,9 @@
+{"record_type":"entity","record_version":1,"entity_id":"000000c9-1111-4111-8111-0000000000c9","entity_type":"Person","canonical_name":"Alice","external_keys":[{"key_type":"email","normalized_value":"alice@example.com"}],"created_at":"2025-01-10T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000ca-1111-4111-8111-0000000000ca","entity_type":"City","canonical_name":"北京","aliases":["Beijing"],"external_keys":[],"created_at":"2025-01-10T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000cb-1111-4111-8111-0000000000cb","entity_type":"City","canonical_name":"上海","aliases":["Shanghai"],"external_keys":[],"created_at":"2025-08-01T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000cc-1111-4111-8111-0000000000cc","entity_type":"City","canonical_name":"Paris","external_keys":[],"created_at":"2025-08-01T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000cd-1111-4111-8111-0000000000cd","entity_type":"Tool","canonical_name":"Vim","external_keys":[],"created_at":"2025-01-10T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000ce-1111-4111-8111-0000000000ce","entity_type":"Tool","canonical_name":"VS Code","aliases":["vscode"],"external_keys":[],"created_at":"2025-01-10T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000cf-1111-4111-8111-0000000000cf","entity_type":"Tool","canonical_name":"Neovim","external_keys":[],"created_at":"2025-08-03T08:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000d0-1111-4111-8111-0000000000d0","entity_type":"Language","canonical_name":"Python","external_keys":[],"created_at":"2025-01-10T09:59:00Z"}
+{"record_type":"entity","record_version":1,"entity_id":"000000d1-1111-4111-8111-0000000000d1","entity_type":"Language","canonical_name":"Rust","external_keys":[],"created_at":"2025-01-10T09:59:00Z"}

@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "memtrace-sdk"
+version = "0.1.0"
+description = "Python SDK for MemTrace Agent Memory & Context Database"
+readme = { text = "MemTrace Python SDK (stdlib only)", content-type = "text/plain" }
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["memtrace_sdk*"]

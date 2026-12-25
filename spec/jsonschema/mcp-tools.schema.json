@@ -1,0 +1,1678 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.memtrace.dev/mcp/v1/mcp-tools.schema.json",
+  "title": "MemTrace MCP Tool Input and Output Schemas",
+  "$comment": "All 12 tools use additionalProperties=false on input/output objects for model discipline. Action-specific required combinations not expressible compactly are validated server-side and returned as tool execution errors (isError=true, content text, no structuredContent).",
+  "x-memtrace-tools": {
+    "memtrace_context": {
+      "input": "#/$defs/contextInput",
+      "output": "#/$defs/contextOutput"
+    },
+    "memtrace_recall": {
+      "input": "#/$defs/recallInput",
+      "output": "#/$defs/recallOutput"
+    },
+    "memtrace_remember": {
+      "input": "#/$defs/rememberInput",
+      "output": "#/$defs/rememberOutput"
+    },
+    "memtrace_correct": {
+      "input": "#/$defs/correctInput",
+      "output": "#/$defs/correctOutput"
+    },
+    "memtrace_feedback": {
+      "input": "#/$defs/feedbackInput",
+      "output": "#/$defs/feedbackOutput"
+    },
+    "memtrace_procedure": {
+      "input": "#/$defs/procedureInput",
+      "output": "#/$defs/procedureOutput"
+    },
+    "memtrace_mount": {
+      "input": "#/$defs/mountInput",
+      "output": "#/$defs/mountOutput"
+    },
+    "memtrace_branch": {
+      "input": "#/$defs/branchInput",
+      "output": "#/$defs/branchOutput"
+    },
+    "memtrace_consolidate": {
+      "input": "#/$defs/consolidateInput",
+      "output": "#/$defs/consolidateOutput"
+    },
+    "memtrace_conflict": {
+      "input": "#/$defs/conflictInput",
+      "output": "#/$defs/conflictOutput"
+    },
+    "memtrace_transfer": {
+      "input": "#/$defs/transferInput",
+      "output": "#/$defs/transferOutput"
+    },
+    "memtrace_inspect": {
+      "input": "#/$defs/inspectInput",
+      "output": "#/$defs/inspectOutput"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/uuid"
+    },
+    "timestamp": {
+      "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/timestamp"
+    },
+    "principalRef": {
+      "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/principalRef"
+    },
+    "sha256": {
+      "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/sha256Digest"
+    },
+    "asOfSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "valid_at": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "known_at": {
+          "$ref": "#/$defs/timestamp"
+        }
+      }
+    },
+    "toolManifestItem": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "server_id": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "input_schema": {
+          "type": "object"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      }
+    },
+    "selectorFields": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "space_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "uniqueItems": true
+        },
+        "consistency": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/consistency"
+        },
+        "as_of": {
+          "$ref": "#/$defs/asOfSpec"
+        }
+      }
+    },
+    "contextItem": {
+      "type": "object",
+      "required": [
+        "uri",
+        "space_id",
+        "item_kind",
+        "text"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uri": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "item_kind": {
+          "enum": [
+            "episodic",
+            "semantic",
+            "procedural",
+            "context_block",
+            "observation",
+            "profile_page"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string"
+        },
+        "trust_tier": {
+          "type": "string"
+        },
+        "modality": {
+          "type": "string"
+        },
+        "polarity": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "valid_interval": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval"
+        },
+        "experiencer_id": {
+          "$ref": "#/$defs/principalRef"
+        },
+        "procedure_version_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "binding_status": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/bindingStatus"
+        },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "episode_id"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "episode_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "span_start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "span_end": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "quote": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "snapshotCommit": {
+      "type": "object",
+      "required": [
+        "space_id",
+        "branch_id",
+        "commit_id",
+        "local_seq"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "local_seq": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "bindingItem": {
+      "type": "object",
+      "required": [
+        "procedure_version_id",
+        "status",
+        "mapped_tools",
+        "missing_capabilities",
+        "notes"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "procedure_version_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "status": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/bindingStatus"
+        },
+        "mapped_tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "capability",
+              "tool_name"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "capability": {
+                "type": "string"
+              },
+              "tool_name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "missing_capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "contextInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query",
+        "token_budget"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "token_budget": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1000000
+        },
+        "reference_time": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "space_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "uniqueItems": true
+        },
+        "consistency": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/consistency"
+        },
+        "as_of": {
+          "$ref": "#/$defs/asOfSpec"
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "memory_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "episodic",
+              "semantic",
+              "procedural",
+              "context_block",
+              "observation",
+              "profile_page"
+            ]
+          }
+        },
+        "tool_manifest": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/toolManifestItem"
+          }
+        },
+        "include_provenance": {
+          "type": "boolean",
+          "default": true
+        },
+        "persona_transfer": {
+          "type": "boolean",
+          "default": false
+        },
+        "filters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min_confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "collection_uri": {
+              "type": "string",
+              "maxLength": 512
+            }
+          }
+        },
+        "causal_token": {
+          "type": "string",
+          "maxLength": 8192
+        }
+      }
+    },
+    "contextOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pack_id",
+        "text",
+        "sections",
+        "snapshot_commits",
+        "causal_token",
+        "budget_tokens",
+        "used_tokens",
+        "partial",
+        "warnings"
+      ],
+      "properties": {
+        "pack_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "text": {
+          "type": "string"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "section",
+              "items"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "section": {
+                "enum": [
+                  "core_blocks",
+                  "procedures",
+                  "profile_pages",
+                  "facts",
+                  "episodes"
+                ]
+              },
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/contextItem"
+                }
+              }
+            }
+          }
+        },
+        "snapshot_commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snapshotCommit"
+          }
+        },
+        "causal_token": {
+          "type": "string"
+        },
+        "budget_tokens": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "used_tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "recallInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "space_ids": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "uniqueItems": true
+        },
+        "consistency": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/consistency"
+        },
+        "as_of": {
+          "$ref": "#/$defs/asOfSpec"
+        },
+        "memory_types": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "episodic",
+              "semantic",
+              "procedural",
+              "context_block",
+              "observation",
+              "profile_page"
+            ]
+          }
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 20
+        },
+        "predicates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "subject_entity_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "include_disputed": {
+          "type": "boolean",
+          "default": false
+        },
+        "explain": {
+          "type": "boolean",
+          "default": false
+        },
+        "causal_token": {
+          "type": "string",
+          "maxLength": 8192
+        }
+      }
+    },
+    "recallOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "results",
+        "snapshot_commits",
+        "partial"
+      ],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contextItem"
+          }
+        },
+        "snapshot_commits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/snapshotCommit"
+          }
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "underfilled": {
+          "type": "boolean"
+        },
+        "causal_token": {
+          "type": "string"
+        }
+      }
+    },
+    "rememberInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "content"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "episode",
+            "fact",
+            "rule"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": false
+        },
+        "sync": {
+          "enum": [
+            "raw",
+            "indexed",
+            "extracted"
+          ],
+          "default": "raw"
+        },
+        "reference_time": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "occurred_during": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval"
+        },
+        "time_zone": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "scope": {
+          "type": "object"
+        },
+        "subject_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/principalRef"
+          }
+        },
+        "source_kind": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/sourceKind"
+        },
+        "modality": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/modality"
+        },
+        "polarity": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/polarity"
+        },
+        "fact": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "subject_entity_id",
+            "predicate_id"
+          ],
+          "properties": {
+            "subject_entity_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "predicate_id": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{1,63}$"
+            },
+            "object_entity_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "object_value": {},
+            "valid_during": {
+              "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval"
+            },
+            "confidence": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "expected_revision_id": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        },
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "rememberOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "deduplicated"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "committed",
+            "proposed",
+            "quarantined",
+            "duplicate_ignored",
+            "dry_run"
+          ]
+        },
+        "deduplicated": {
+          "type": "boolean"
+        },
+        "episode_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "proposal_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "space_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "proposed_diff": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "correctInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_kind",
+        "mode",
+        "reason"
+      ],
+      "properties": {
+        "target_kind": {
+          "enum": [
+            "assertion",
+            "procedure",
+            "episode",
+            "conflict",
+            "source"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "invalidate",
+            "supersede",
+            "correct",
+            "erase",
+            "restore"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "item_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expected_revision_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 128
+        },
+        "selector": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "predicate_id": {
+              "type": "string"
+            },
+            "subject_entity_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "source_episode_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "session_id": {
+              "type": "string"
+            }
+          }
+        },
+        "replacement": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "content": {
+              "type": "string"
+            },
+            "object_entity_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "object_value": {},
+            "valid_during": {
+              "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval"
+            },
+            "scope": {
+              "type": "object"
+            }
+          }
+        },
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "correctOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "applied",
+            "approval_required",
+            "scheduled",
+            "dry_run",
+            "conflict"
+          ]
+        },
+        "revision_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "proposal_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "feedbackInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verdict",
+        "task_run_id"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": [
+            "helpful",
+            "harmful",
+            "outdated",
+            "wrong",
+            "neutral"
+          ]
+        },
+        "task_run_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pack_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "item_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "procedure_version_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "outcome_score": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "feedbackOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "accepted",
+        "deduplicated"
+      ],
+      "properties": {
+        "accepted": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deduplicated": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "procedureInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "match",
+            "get",
+            "check_binding",
+            "report_run"
+          ]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 8192
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "procedure_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "procedure_version_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "risk_tiers": {
+          "type": "array",
+          "items": {
+            "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/riskTier"
+          }
+        },
+        "tool_manifest": {
+          "type": "array",
+          "maxItems": 256,
+          "items": {
+            "$ref": "#/$defs/toolManifestItem"
+          }
+        },
+        "include_content": {
+          "type": "boolean",
+          "default": false
+        },
+        "run_report": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "task_run_id",
+            "procedure_version_id",
+            "outcome"
+          ],
+          "properties": {
+            "task_run_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "procedure_version_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "outcome": {
+              "enum": [
+                "success",
+                "failure",
+                "partial"
+              ]
+            },
+            "helpful_step_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "harmful_step_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    "procedureOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "results",
+        "binding_report"
+      ],
+      "properties": {
+        "results": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/contextItem"
+          }
+        },
+        "binding_report": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/bindingItem"
+          }
+        }
+      }
+    },
+    "mountInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "create",
+            "list",
+            "describe",
+            "revoke"
+          ]
+        },
+        "mount_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/opaqueHandle"
+        },
+        "mount_profile_id": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountProfileId"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "space_refs": {
+          "type": "array",
+          "maxItems": 64,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "space_id",
+              "mode"
+            ],
+            "properties": {
+              "space_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "mode": {
+                "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountMode"
+              },
+              "ref_name": {
+                "type": "string",
+                "maxLength": 128
+              },
+              "commit_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": -1000,
+                "maximum": 1000
+              },
+              "filter": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "identity_policy": {
+          "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/identityPolicy"
+        },
+        "budget_tokens": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1000000
+        },
+        "ttl_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 2592000
+        }
+      }
+    },
+    "mountOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mounts"
+      ],
+      "properties": {
+        "mounts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "mount_id",
+              "mode",
+              "space_id"
+            ],
+            "properties": {
+              "mount_id": {
+                "type": "string"
+              },
+              "mode": {
+                "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/mountMode"
+              },
+              "space_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "branch_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "expires_at": {
+                "$ref": "#/$defs/timestamp"
+              }
+            }
+          }
+        },
+        "mount_profile_id": {
+          "type": "string"
+        },
+        "endpoint_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "mcp_config": {
+          "type": "object"
+        }
+      }
+    },
+    "branchInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "space_id"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "fork",
+            "tag",
+            "diff",
+            "merge",
+            "revert",
+            "rebase"
+          ]
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "new_branch_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "tag_name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "expected_target_commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": true
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1024
+        }
+      }
+    },
+    "branchOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "status"
+      ],
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "dry_run",
+            "approval_required",
+            "conflict",
+            "applied"
+          ]
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "proposal_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "diff": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "added",
+            "modified",
+            "removed",
+            "conflict_count"
+          ],
+          "properties": {
+            "added": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "modified": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "removed": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "conflict_count": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    "consolidateInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target",
+        "mode"
+      ],
+      "properties": {
+        "target": {
+          "enum": [
+            "space",
+            "branch",
+            "session",
+            "time_window"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "propose",
+            "commit",
+            "dry_run"
+          ]
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "session_id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "kinds": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "enum": [
+              "observations",
+              "profiles",
+              "procedures",
+              "dedupe",
+              "hierarchy"
+            ]
+          }
+        },
+        "budget_max_tokens": {
+          "type": "integer",
+          "minimum": 256
+        }
+      }
+    },
+    "consolidateOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "proposal_ids"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "completed",
+            "queued",
+            "running",
+            "dry_run"
+          ]
+        },
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "proposal_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "summary": {
+          "type": "object"
+        }
+      }
+    },
+    "conflictInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "list",
+            "get",
+            "resolve",
+            "approve",
+            "reject"
+          ]
+        },
+        "conflict_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "proposal_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "resolution": {
+          "enum": [
+            "accept_a",
+            "accept_b",
+            "keep_scoped_both",
+            "accept_edit",
+            "defer"
+          ]
+        },
+        "edited_content": {
+          "type": "string",
+          "maxLength": 32768
+        },
+        "rationale": {
+          "type": "string",
+          "maxLength": 1024
+        },
+        "expected_revision_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      }
+    },
+    "conflictOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "conflicts"
+      ],
+      "properties": {
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "conflict_id",
+              "status"
+            ],
+            "properties": {
+              "conflict_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "status": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "resolved": {
+          "type": "boolean"
+        }
+      }
+    },
+    "transferInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "enum": [
+            "export_plan",
+            "export",
+            "import_plan",
+            "import"
+          ]
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "from_commit_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "package_kind": {
+          "enum": [
+            "snapshot",
+            "incremental",
+            "filtered_subset",
+            "redacted_skill_pack",
+            "dr_clone"
+          ]
+        },
+        "upload_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "import_plan_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "plan_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "default": true
+        },
+        "conflict_policy": {
+          "enum": [
+            "into_new_space",
+            "into_new_branch",
+            "skip",
+            "keep_scoped_both",
+            "supersede_by_policy",
+            "fail_on_conflict"
+          ]
+        },
+        "redaction_profile": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "include_vectors": {
+          "type": "boolean"
+        },
+        "target_space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "target_branch_id": {
+          "$ref": "#/$defs/uuid"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "import"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "dry_run"
+                ],
+                "properties": {
+                  "dry_run": {
+                    "const": true
+                  }
+                }
+              },
+              {
+                "required": [
+                  "import_plan_id",
+                  "plan_hash"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "transferOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "planned",
+            "uploading",
+            "running",
+            "completed",
+            "failed",
+            "dry_run"
+          ]
+        },
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "import_plan_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "plan_hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "download_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "manifest": {
+          "type": "object"
+        },
+        "report": {
+          "type": "object"
+        }
+      }
+    },
+    "inspectInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "space_id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "provenance",
+            "why_recalled",
+            "history",
+            "effective_access",
+            "job",
+            "revisions",
+            "rollback_impact"
+          ]
+        },
+        "space_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "item_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "revision_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "pack_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "job_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        }
+      }
+    },
+    "inspectOutput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "records"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "next_cursor": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

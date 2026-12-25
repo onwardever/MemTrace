@@ -1,0 +1,26 @@
+{
+  "suite": "Docker Compose up -d --build end-to-end verification",
+  "compose_up_build_exit": 0,
+  "services_healthy": true,
+  "services_status": [
+    [
+      "postgres",
+      "healthy"
+    ],
+    [
+      "memtrace",
+      "healthy"
+    ]
+  ],
+  "memtrace_container_uid": 10001,
+  "postgres_published_host_ports": "",
+  "postgres_not_published_to_host": true,
+  "healthz_status": 200,
+  "readyz_status": 200,
+  "create_space_status": 201,
+  "remember_status": 200,
+  "recall_status": 200,
+  "recall_hit_anchor": true,
+  "mcp_initialize_status": 200,
+  "overall_ok": true
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@memtrace/sdk",
+  "version": "0.1.0",
+  "description": "TypeScript/JavaScript SDK for MemTrace Agent Memory & Context Database",
+  "type": "module",
+  "main": "./memtrace.mjs",
+  "types": "./memtrace.d.mts",
+  "exports": {
+    ".": {
+      "types": "./memtrace.d.mts",
+      "import": "./memtrace.mjs"
+    }
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

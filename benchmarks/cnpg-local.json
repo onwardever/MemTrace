@@ -1,0 +1,171 @@
+{
+  "suite": "CNPG v1.31.0 operand image + bootstrap + MemTrace migrate/doctor on isolated Kind v1.33.1",
+  "operator_version": "1.31.0",
+  "kubernetes_version": "v1.33.1",
+  "operand_image": "memtrace/pg-cnpg:18",
+  "operand_image_dockerfile": "deploy/docker/Dockerfile.cnpg",
+  "cnpg_cluster_phase": "Cluster in healthy state",
+  "ready_instances": 1,
+  "server_version": "18.6 (Debian 18.6-1.pgdg11+2)",
+  "extensions_in_app_db": {
+    "btree_gist": "1.8",
+    "pg_textsearch": "1.7.0",
+    "pgcrypto": "1.4",
+    "plpgsql": "1.0",
+    "vector": "1.0.0"
+  },
+  "shared_preload_libraries": "pg_textsearch",
+  "migrate_ok": true,
+  "doctor_ok": true,
+  "doctor_checks_total": 17,
+  "doctor_checks_passed": 17,
+  "doctor_detail": {
+    "checks": [
+      {
+        "detail": {
+          "server_version": "18.6 (Debian 18.6-1.pgdg11+2)",
+          "shared_preload_libraries": "pg_textsearch"
+        },
+        "name": "postgres_version_supported",
+        "ok": true
+      },
+      {
+        "detail": {
+          "preloads": "pg_textsearch"
+        },
+        "name": "pg_textsearch_preloaded",
+        "ok": true
+      },
+      {
+        "detail": {
+          "btree_gist": "1.8",
+          "pg_textsearch": "1.7.0",
+          "pgcrypto": "1.4",
+          "plpgsql": "1.0",
+          "vector": "1.0.0"
+        },
+        "name": "pgvector_extension_present",
+        "ok": true
+      },
+      {
+        "detail": {
+          "btree_gist": "1.8",
+          "pg_textsearch": "1.7.0",
+          "pgcrypto": "1.4",
+          "plpgsql": "1.0",
+          "vector": "1.0.0"
+        },
+        "name": "pg_textsearch_extension_present",
+        "ok": true
+      },
+      {
+        "detail": {
+          "btree_gist": "1.8",
+          "pg_textsearch": "1.7.0",
+          "pgcrypto": "1.4",
+          "plpgsql": "1.0",
+          "vector": "1.0.0"
+        },
+        "name": "pgcrypto_extension_present",
+        "ok": true
+      },
+      {
+        "detail": {
+          "missing_policies": [],
+          "rls_enabled": 53,
+          "rls_forced": 53,
+          "tables": 53
+        },
+        "name": "rls_enabled_forced_policies_on_public_tables",
+        "ok": true
+      },
+      {
+        "detail": {
+          "rolbypassrls": false,
+          "rolsuper": false
+        },
+        "name": "app_role_non_superuser_no_bypassrls",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "infra_tables_not_accessible_by_app_role",
+        "ok": true
+      },
+      {
+        "detail": {
+          "app_can_select_key_store": false
+        },
+        "name": "key_store_not_readable_by_app_role",
+        "ok": true
+      },
+      {
+        "detail": {
+          "invalid_indexes": []
+        },
+        "name": "hnsw_indexes_valid_and_ready",
+        "ok": true
+      },
+      {
+        "detail": {
+          "count": 1
+        },
+        "name": "bm25_index_exists",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "hmac_ticket_sign_and_verify",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "hmac_ticket_rejects_tamper",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "hmac_ticket_rejects_expired",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "sql_ticket_claims_valid",
+        "ok": true
+      },
+      {
+        "detail": {
+          "expired_null": true,
+          "forged_null": true
+        },
+        "name": "sql_ticket_rejects_forged_and_expired",
+        "ok": true
+      },
+      {
+        "detail": {},
+        "name": "rls_row_isolation_live_probe",
+        "ok": true
+      }
+    ],
+    "extensions": {
+      "btree_gist": "1.8",
+      "pg_textsearch": "1.7.0",
+      "pgcrypto": "1.4",
+      "plpgsql": "1.0",
+      "vector": "1.0.0"
+    },
+    "ok": true,
+    "server_version": "18.6 (Debian 18.6-1.pgdg11+2)"
+  },
+  "production_deploy_cnpg_server_dry_run": "19/19 resources passed kubectl apply --dry-run=server with live CNPG v1.31 admission webhooks (5 Clusters, 5 Poolers, 5 PDBs, 2 Deployments, 2 Services, 1 HPA)",
+  "deployment_fixes_verified_by_real_bootstrap": [
+    "enableSuperuserAccess: true required so superuserSecret is applied",
+    "spec.postgresql.shared_preload_libraries array field (postgresql.parameters.shared_preload_libraries is rejected by CNPG webhook as fixed parameter)",
+    "CREATE EXTENSION moved to postInitApplicationSQL because postInitSQL runs in postgres maintenance DB",
+    "Removed $$ dollar-quoting from initdb SQL because Kubernetes container args expansion collapses $$ to $ causing SQL 42601",
+    "policy/v1 PodDisruptionBudgets per cluster selecting cnpg.io/cluster",
+    "Pooler pgbouncer.parameters cleaned of PostgreSQL-only GUCs",
+    "POSTGRES_PASSWORD secret env precedes DATABASE_URL $(POSTGRES_PASSWORD) in both gateway and worker"
+  ],
+  "scope_boundary": "Single-node Kind with 1 CNPG instance smoke + 19/19 server-side dry-run of production 3-AZ manifests. Physical multi-AZ synchronous failover (RPO=0/RTO<60s) NOT executed here."
+}

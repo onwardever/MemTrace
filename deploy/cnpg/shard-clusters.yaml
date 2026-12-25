@@ -1,0 +1,251 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memtrace-shard-0
+  labels:
+    app: memtrace
+    memtrace.io/shard-group: '1'
+spec:
+  instances: 3
+  imageName: memtrace/pg-cnpg:18
+  superuserSecret:
+    name: memtrace-superuser
+  postgresql:
+    parameters:
+      max_connections: '300'
+      hnsw.ef_search: '100'
+    shared_preload_libraries:
+    - pg_textsearch
+    synchronous:
+      method: any
+      dataDurability: required
+      failoverQuorum: true
+      number: 1
+  bootstrap:
+    initdb:
+      database: memtrace_s0
+      owner: memtrace_owner
+      secret:
+        name: memtrace-owner-secret
+      postInitSQL:
+      - CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS
+      - CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS
+      postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pg_textsearch
+  storage:
+    size: 100Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+  imagePullPolicy: IfNotPresent
+  enableSuperuserAccess: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memtrace-shard-1
+  labels:
+    app: memtrace
+    memtrace.io/shard-group: '2'
+spec:
+  instances: 3
+  imageName: memtrace/pg-cnpg:18
+  superuserSecret:
+    name: memtrace-superuser
+  postgresql:
+    parameters:
+      max_connections: '300'
+      hnsw.ef_search: '100'
+    shared_preload_libraries:
+    - pg_textsearch
+    synchronous:
+      method: any
+      dataDurability: required
+      failoverQuorum: true
+      number: 1
+  bootstrap:
+    initdb:
+      database: memtrace_s1
+      owner: memtrace_owner
+      secret:
+        name: memtrace-owner-secret
+      postInitSQL:
+      - CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS
+      - CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS
+      postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pg_textsearch
+  storage:
+    size: 100Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+  imagePullPolicy: IfNotPresent
+  enableSuperuserAccess: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memtrace-shard-2
+  labels:
+    app: memtrace
+    memtrace.io/shard-group: '3'
+spec:
+  instances: 3
+  imageName: memtrace/pg-cnpg:18
+  superuserSecret:
+    name: memtrace-superuser
+  postgresql:
+    parameters:
+      max_connections: '300'
+      hnsw.ef_search: '100'
+    shared_preload_libraries:
+    - pg_textsearch
+    synchronous:
+      method: any
+      dataDurability: required
+      failoverQuorum: true
+      number: 1
+  bootstrap:
+    initdb:
+      database: memtrace_s2
+      owner: memtrace_owner
+      secret:
+        name: memtrace-owner-secret
+      postInitSQL:
+      - CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS
+      - CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS
+      postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pg_textsearch
+  storage:
+    size: 100Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+  imagePullPolicy: IfNotPresent
+  enableSuperuserAccess: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memtrace-shard-3
+  labels:
+    app: memtrace
+    memtrace.io/shard-group: '4'
+spec:
+  instances: 3
+  imageName: memtrace/pg-cnpg:18
+  superuserSecret:
+    name: memtrace-superuser
+  postgresql:
+    parameters:
+      max_connections: '300'
+      hnsw.ef_search: '100'
+    shared_preload_libraries:
+    - pg_textsearch
+    synchronous:
+      method: any
+      dataDurability: required
+      failoverQuorum: true
+      number: 1
+  bootstrap:
+    initdb:
+      database: memtrace_s3
+      owner: memtrace_owner
+      secret:
+        name: memtrace-owner-secret
+      postInitSQL:
+      - CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS
+      - CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS
+      postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pg_textsearch
+  storage:
+    size: 100Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+  imagePullPolicy: IfNotPresent
+  enableSuperuserAccess: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: memtrace-shard-0-rw
+spec:
+  cluster:
+    name: memtrace-shard-0
+  instances: 3
+  type: rw
+  pgbouncer:
+    poolMode: session
+    parameters:
+      max_client_conn: '4000'
+      default_pool_size: '50'
+      server_reset_query: DISCARD ALL
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: memtrace-shard-0-ro
+spec:
+  cluster:
+    name: memtrace-shard-0
+  instances: 3
+  type: ro
+  pgbouncer:
+    poolMode: session
+    parameters:
+      max_client_conn: '4000'
+      default_pool_size: '50'
+      server_reset_query: DISCARD ALL
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-shard-0-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      cnpg.io/cluster: memtrace-shard-0
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-shard-1-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      cnpg.io/cluster: memtrace-shard-1
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-shard-2-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      cnpg.io/cluster: memtrace-shard-2
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-shard-3-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      cnpg.io/cluster: memtrace-shard-3

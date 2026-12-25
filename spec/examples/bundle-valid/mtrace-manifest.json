@@ -1,0 +1,168 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0,
+    "min_reader": "1.0.0"
+  },
+  "package_id": "00000579-1111-4111-8111-000000000579",
+  "package_kind": "snapshot",
+  "created_at": "2025-09-01T00:00:00Z",
+  "producer": {
+    "name": "memtrace-spec-fixture-generator",
+    "version": "1.0.0"
+  },
+  "source": {
+    "origin_namespace": "cluster-shanghai-prod",
+    "space_id": "00000002-1111-4111-8111-000000000002",
+    "branch_id": "0000000a-1111-4111-8111-00000000000a",
+    "from_commit_id": null,
+    "to_commit_id": "00000066-1111-4111-8111-000000000066",
+    "exported_at": "2025-09-01T00:00:00Z"
+  },
+  "identity_policy": "provenance_preserve",
+  "schema_version": 1,
+  "ontology_version": "1",
+  "embedding_models": [
+    {
+      "model_profile_id": "mp_bge_m3",
+      "provider": "local-onnx",
+      "model_name": "BAAI/bge-m3",
+      "model_revision_digest": "hf-rev-9999999999999999",
+      "dim": 1024,
+      "distance_metric": "cosine",
+      "normalization": "l2",
+      "text_preprocessing_id": "memtrace-norm-v1",
+      "fingerprint_sha256": "sha256:4c02640ab1d1108011e04485a28669002937d98c79d544cb542e88b765f5215c"
+    }
+  ],
+  "files": [
+    {
+      "path": "blobs/sha256/1a28a066947695354631f6ed84fc428880737471fef4a825299b75cdb21404eb",
+      "sha256": "sha256:1a28a066947695354631f6ed84fc428880737471fef4a825299b75cdb21404eb",
+      "uncompressed_bytes": 43,
+      "row_count": null
+    },
+    {
+      "path": "blobs/sha256/5cbee39f344029c7545bc96721d49da40761e20d131fe85ddbb2f27e188fbfd7",
+      "sha256": "sha256:5cbee39f344029c7545bc96721d49da40761e20d131fe85ddbb2f27e188fbfd7",
+      "uncompressed_bytes": 85,
+      "row_count": null
+    },
+    {
+      "path": "blobs/sha256/702444648ebe578df3d36aa22804316d78411b0900804c4dc6eeb9f5ab045926",
+      "sha256": "sha256:702444648ebe578df3d36aa22804316d78411b0900804c4dc6eeb9f5ab045926",
+      "uncompressed_bytes": 479,
+      "row_count": null
+    },
+    {
+      "path": "records/assertions_revisions.jsonl",
+      "sha256": "sha256:b064b74c5a3ad14ff52c8b6b4fb6eb7a0bbd85fed9a31216157b6126b2e720d1",
+      "uncompressed_bytes": 7456,
+      "row_count": 9
+    },
+    {
+      "path": "records/branch_history.jsonl",
+      "sha256": "sha256:234ca3f18134b3467e77289ab22c8730377f8fd27e1c4b99792e50c8afd066e1",
+      "uncompressed_bytes": 3179,
+      "row_count": 10
+    },
+    {
+      "path": "records/branches.jsonl",
+      "sha256": "sha256:3ed20e72b16df43882be5badafb7e37d33b3aaefeadaa769eb8ff2b43fbb5dc7",
+      "uncompressed_bytes": 1003,
+      "row_count": 3
+    },
+    {
+      "path": "records/commits.jsonl",
+      "sha256": "sha256:2d7fe00bdbda38e8a85737ba116f336bd0b936e4f83ce97afbdc5a028ecef775",
+      "uncompressed_bytes": 2531,
+      "row_count": 5
+    },
+    {
+      "path": "records/context_blocks.jsonl",
+      "sha256": "sha256:4f3e6206caad19c03fb8f1be2a152b30c42b90371f30c9cc7b84a5d145a2e520",
+      "uncompressed_bytes": 354,
+      "row_count": 1
+    },
+    {
+      "path": "records/entities.jsonl",
+      "sha256": "sha256:3f64ceb77a0cc8a75ccd46525442f2017cc203f75c7c1d310c409ca1267340d2",
+      "uncompressed_bytes": 1902,
+      "row_count": 9
+    },
+    {
+      "path": "records/episodes.jsonl",
+      "sha256": "sha256:541b00dc34d3b93316bb4de553ae2aa6d22ec03b2af2fb2f91f69b0ee565a69b",
+      "uncompressed_bytes": 6147,
+      "row_count": 8
+    },
+    {
+      "path": "records/evidence_links.jsonl",
+      "sha256": "sha256:762148138bba42e28c2d21d3c8f143cc5f57a17f9959d87b2d34bc55d258d2ea",
+      "uncompressed_bytes": 3397,
+      "row_count": 10
+    },
+    {
+      "path": "records/observations.jsonl",
+      "sha256": "sha256:0e49c272ff4b00030809e6aff55a7efeb01c03d014703c9b2ba5a8d881024dae",
+      "uncompressed_bytes": 702,
+      "row_count": 1
+    },
+    {
+      "path": "records/origin_identity_map.jsonl",
+      "sha256": "sha256:6c320ab779a1ec949b13cc750583b53d24f59248239d5e4eb92633ac02e48cdc",
+      "uncompressed_bytes": 666,
+      "row_count": 2
+    },
+    {
+      "path": "records/predicates.jsonl",
+      "sha256": "sha256:6135657fdf036c309264c9d5a5632409eee7e3711efaeb98e756347234b2af50",
+      "uncompressed_bytes": 877,
+      "row_count": 3
+    },
+    {
+      "path": "records/procedures.jsonl",
+      "sha256": "sha256:35b85394ba739b68983746213b9682a29c2d378b226755687e135ccb784ebc20",
+      "uncompressed_bytes": 6475,
+      "row_count": 4
+    },
+    {
+      "path": "records/revision_links.jsonl",
+      "sha256": "sha256:4aab71225b3c84df63f8c4b6643708b947b7b9bc7730be2b10ac1841c80f0d67",
+      "uncompressed_bytes": 514,
+      "row_count": 2
+    },
+    {
+      "path": "records/spaces.jsonl",
+      "sha256": "sha256:c9f876551a7240daf66a03ccc5acf059da4ecef643005d26c22d068e14caeba5",
+      "uncompressed_bytes": 353,
+      "row_count": 1
+    }
+  ],
+  "integrity": {
+    "canonicalization": "RFC8785-JCS",
+    "hash_algorithm": "SHA-256",
+    "signature": {
+      "type": "ed25519",
+      "key_id": "sha256:a481d5a4f6e5aeeefb1476c5abec96f2bc989876ca959077a30866dc1ee5b738",
+      "detached_signature_path": "signatures/manifest.sig",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAuDesX4oa+jT9jVaSzrGhHGva+7WQWz5v6mTcB18B4Z0=\n-----END PUBLIC KEY-----\n"
+    }
+  },
+  "encryption": {
+    "scheme": "none",
+    "recipient_key_ids": []
+  },
+  "dependency_closure": {
+    "mode": "full_snapshot",
+    "includes_raw_episodes": true,
+    "omitted_evidence_count": 0
+  },
+  "policy": {
+    "redaction_profile": "none-internal-fixture",
+    "contains_scripts": false,
+    "contains_raw_episodes": true,
+    "pii_redacted": false
+  },
+  "required_features": []
+}

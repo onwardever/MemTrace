@@ -1,0 +1,40 @@
+[Unit]
+Description=MemTrace Agent Memory & Context Database (single-node HTTP/MCP server)
+Documentation=file:///usr/share/doc/memtrace/README.md
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=memtrace
+Group=memtrace
+EnvironmentFile=/etc/memtrace/memtrace.env
+Environment=MEMTRACE_LISTEN=127.0.0.1:8765
+Environment=MEMTRACE_DATA_DIR=/var/lib/memtrace/data
+ExecStart=/usr/local/bin/memtrace serve --config /etc/memtrace/config.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30s
+LimitNOFILE=65536
+LimitNPROC=4096
+StateDirectory=memtrace
+StateDirectoryMode=0750
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/memtrace
+
+[Install]
+WantedBy=multi-user.target

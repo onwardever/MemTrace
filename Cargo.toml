@@ -1,0 +1,95 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/memtrace-core",
+    "crates/memtrace-store",
+    "crates/memtrace-mtrace",
+    "crates/memtrace-server",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tokio-stream = { version = "0.1", features = ["net"] }
+futures = "0.3"
+futures-util = "0.3"
+bytes = "1"
+http = "1"
+http-body-util = "0.1"
+
+axum = "0.8"
+tower = { version = "0.5", features = ["full"] }
+tower-http = { version = "0.6", features = ["trace", "timeout", "limit", "cors"] }
+rmcp = { version = "=3.17.0", default-features = false, features = [
+    "server",
+    "client",
+    "macros",
+    "schemars",
+    "reqwest",
+    "request-state",
+    "transport-io",
+    "transport-async-rw",
+    "transport-child-process",
+    "transport-streamable-http-server",
+    "transport-streamable-http-client-reqwest",
+] }
+reqwest = { version = "=0.13.2", default-features = false, features = ["json", "stream", "rustls"] }
+
+sqlx = { version = "0.8.6", default-features = false, features = [
+    "runtime-tokio-rustls",
+    "postgres",
+    "uuid",
+    "chrono",
+    "json",
+] }
+
+jsonschema = { version = "0.67.0", default-features = false }
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+rand_core = { version = "0.6", features = ["getrandom"] }
+rand = "0.8"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+subtle = "2"
+chacha20poly1305 = "0.10"
+unicode-normalization = "0.1"
+moka = { version = "0.12", features = ["sync"] }
+regex = "1"
+tar = "0.4"
+zstd = "0.13"
+parquet = { version = "56", default-features = false }
+age = { version = "0.10", default-features = false }
+clap = { version = "4", features = ["derive", "env"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+
+proptest = "1"
+tempfile = "3"
+
+memtrace-core = { path = "crates/memtrace-core" }
+memtrace-store = { path = "crates/memtrace-store" }
+memtrace-mtrace = { path = "crates/memtrace-mtrace" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 16
+strip = true
+
+[profile.dev]
+debug = 1

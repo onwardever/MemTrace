@@ -1,0 +1,81 @@
+[
+  {
+    "name": "jcs-vector-1",
+    "input": {
+      "b": 1,
+      "a": 2
+    },
+    "canonical_utf8": "{\"a\":2,\"b\":1}",
+    "byte_length": 13,
+    "sha256_hex": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772"
+  },
+  {
+    "name": "jcs-vector-2",
+    "input": {
+      "z": [
+        1,
+        true,
+        false,
+        null,
+        -7,
+        9007199254740991
+      ],
+      "nested": {
+        "y": "中文",
+        "x": "line\nbreak"
+      }
+    },
+    "canonical_utf8": "{\"nested\":{\"x\":\"line\\nbreak\",\"y\":\"中文\"},\"z\":[1,true,false,null,-7,9007199254740991]}",
+    "byte_length": 87,
+    "sha256_hex": "d26dbef4c793c448abec73d80f5a51f9c61181fa5b66b01e903b805958d10f00"
+  },
+  {
+    "name": "jcs-vector-3",
+    "input": {
+      "a": "bmp",
+      "😀": "non-bmp-surrogate",
+      "": "private-use-bmp"
+    },
+    "canonical_utf8": "{\"a\":\"bmp\",\"😀\":\"non-bmp-surrogate\",\"\":\"private-use-bmp\"}",
+    "byte_length": 62,
+    "sha256_hex": "c8094ffa81f3ed3322f8af21489569d4b4de2ca33f0bd77305344482d4f5591d"
+  },
+  {
+    "name": "jcs-vector-4",
+    "input": {
+      "ctrl": "\"\\/\b\f\n\r\t\u0000\u001f ",
+      "空": ""
+    },
+    "canonical_utf8": "{\"ctrl\":\"\\\"\\\\/\\b\\f\\n\\r\\t\\u0000\\u001f \",\"空\":\"\"}",
+    "byte_length": 51,
+    "sha256_hex": "53a2bc3f48f8bc4eee82c75f7cdca3720d65999a86e3c6acee3aa0a7a5646d68"
+  },
+  {
+    "name": "jcs-vector-5",
+    "input": {
+      "0": "zero",
+      "10": "ten",
+      "2": "two",
+      "aa": "letters-after-integer-index"
+    },
+    "canonical_utf8": "{\"0\":\"zero\",\"10\":\"ten\",\"2\":\"two\",\"aa\":\"letters-after-integer-index\"}",
+    "byte_length": 68,
+    "sha256_hex": "bcdbc543d8427e2e9cc4258f5d7f123c517a9a63b95b96e049d4bd90fb40d3f0"
+  },
+  {
+    "name": "jcs-vector-6",
+    "input": [
+      "memtrace-embed-fp-v1",
+      "local-onnx",
+      "BAAI/bge-m3",
+      "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      1024,
+      "cosine",
+      "l2",
+      "norm-v1"
+    ],
+    "canonical_utf8": "[\"memtrace-embed-fp-v1\",\"local-onnx\",\"BAAI/bge-m3\",\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",1024,\"cosine\",\"l2\",\"norm-v1\"]",
+    "byte_length": 130,
+    "sha256_hex": "388575fcf1e12f450436cc1953e388572dc71d59cec057a2f619fdfd60ee7e0f"
+  }
+]

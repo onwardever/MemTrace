@@ -1,0 +1,287 @@
+{
+  "suite": "@modelcontextprotocol/conformance 0.2.0 official server runner against live MemTrace Docker Compose service",
+  "compose_endpoint": "http://127.0.0.1:8765/mcp",
+  "node_version": "v24.9.0",
+  "runner_notes": [
+    "Some invocations exit with Node/Windows libuv assertion (0xC0000409) after checks.json has been fully written; classification uses authoritative checks.json content.",
+    "Extension scenarios (sep-2640-*) are invoked with --force --spec-version 2026-07-28 so the CLI executes them rather than filtering by [extension] tag.",
+    "Official fixture-dependent scenarios assume reference test tools (test_* / json_schema_2020_12_tool / zero-arg tools[0]); those specific sub-check failures are isolated under fixture_assumption_limited_only and supplemented by direct checks below."
+  ],
+  "scenarios": [
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "tools-list",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 4
+      },
+      "total_checks": 4,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "caching",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 8
+      },
+      "total_checks": 8,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "dns-rebinding-protection",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2
+      },
+      "total_checks": 2,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "sep-2164-resource-not-found",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 4
+      },
+      "total_checks": 4,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "http-header-validation",
+      "runner_exit_code_raw": 1,
+      "classification": "fixture_assumption_limited_only",
+      "check_counts": {
+        "SUCCESS": 13,
+        "FAILURE": 1
+      },
+      "total_checks": 14,
+      "failures": [
+        {
+          "id": "sep-2243-server-accepts-whitespace-header-value",
+          "error": "Expected successful response, but body contains JSON-RPC error {\"code\":-32602,\"message\":\"input schema validation failed: : Required { property: String(\\\"action\\\") }; : Required { property: String(\\\"space_id\\\") }\",\"data\":{\"code\":\"MTX-INVALID",
+          "classification_reason": "Official scenario calls tools[0] with empty arguments {}; tools[0] here is memtrace_branch which requires action/space_id. OWS trimming itself verified by supplementary probe."
+        }
+      ]
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "server-stateless",
+      "runner_exit_code_raw": 1,
+      "classification": "fixture_assumption_limited_only",
+      "check_counts": {
+        "SUCCESS": 21,
+        "FAILURE": 4,
+        "SKIPPED": 5
+      },
+      "total_checks": 30,
+      "failures": [
+        {
+          "id": "sep-2575-server-rejects-undeclared-capability",
+          "error": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list and the probe call did not exercise it (required for the undeclared-capability rejection)",
+          "classification_reason": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list and the probe call did not exercise it (required for the undeclared-capability rejection)"
+        },
+        {
+          "id": "sep-2575-missing-capability-http-400",
+          "error": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list, so the -32021 HTTP status could not be validated",
+          "classification_reason": "Not testable: server does not list the diagnostic tool 'test_missing_capability' in tools/list, so the -32021 HTTP status could not be validated"
+        },
+        {
+          "id": "sep-2575-http-server-no-independent-requests-on-stream",
+          "error": "Not testable: server does not list the diagnostic tool 'test_streaming_elicitation' in tools/list, so the response stream could not be exercised",
+          "classification_reason": "Not testable: server does not list the diagnostic tool 'test_streaming_elicitation' in tools/list, so the response stream could not be exercised"
+        },
+        {
+          "id": "sep-2575-server-no-log-without-loglevel",
+          "error": "Not testable: server does not list the diagnostic tool 'test_logging_tool' in tools/list, so the no-log-without-logLevel requirement could not be exercised",
+          "classification_reason": "Not testable: server does not list the diagnostic tool 'test_logging_tool' in tools/list, so the no-log-without-logLevel requirement could not be exercised"
+        }
+      ]
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "json-schema-2020-12",
+      "runner_exit_code_raw": 1,
+      "classification": "fixture_assumption_limited_only",
+      "check_counts": {
+        "FAILURE": 1,
+        "SUCCESS": 1
+      },
+      "total_checks": 2,
+      "failures": [
+        {
+          "id": "json-schema-2020-12-tool-found",
+          "error": "Tool 'json_schema_2020_12_tool' not found. Available tools: memtrace_branch, memtrace_conflict, memtrace_consolidate, memtrace_context, memtrace_correct, memtrace_feedback, memtrace_inspect, memtrace_mount, memtrace_procedure, memtrace_reca",
+          "classification_reason": "Official scenario requires reference fixture tool 'json_schema_2020_12_tool' in tools/list."
+        }
+      ]
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "sep-2640-skills-enumeration",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 32
+      },
+      "total_checks": 32,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "sep-2640-skills-directory",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SKIPPED": 6,
+        "SUCCESS": 1
+      },
+      "total_checks": 7,
+      "failures": []
+    },
+    {
+      "spec_version": "2026-07-28",
+      "scenario": "sep-2640-skills-manifest",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 6
+      },
+      "total_checks": 6,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "server-initialize",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2,
+        "INFO": 1
+      },
+      "total_checks": 3,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "tools-list",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 3
+      },
+      "total_checks": 3,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "dns-rebinding-protection",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2
+      },
+      "total_checks": 2,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "resources-list",
+      "runner_exit_code_raw": 0,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2
+      },
+      "total_checks": 2,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "prompts-list",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2
+      },
+      "total_checks": 2,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "ping",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "pass",
+      "check_counts": {
+        "SUCCESS": 2
+      },
+      "total_checks": 2,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "server-session-lifecycle",
+      "runner_exit_code_raw": 0,
+      "classification": "not_applicable_info_or_skip",
+      "check_counts": {
+        "INFO": 1
+      },
+      "total_checks": 1,
+      "failures": []
+    },
+    {
+      "spec_version": "2025-11-25",
+      "scenario": "json-schema-2020-12",
+      "runner_exit_code_raw": 3221226505,
+      "classification": "fixture_assumption_limited_only",
+      "check_counts": {
+        "FAILURE": 1,
+        "SUCCESS": 1
+      },
+      "total_checks": 2,
+      "failures": [
+        {
+          "id": "json-schema-2020-12-tool-found",
+          "error": "Tool 'json_schema_2020_12_tool' not found. Available tools: memtrace_branch, memtrace_conflict, memtrace_consolidate, memtrace_context, memtrace_correct, memtrace_feedback, memtrace_inspect, memtrace_mount, memtrace_procedure, memtrace_reca",
+          "classification_reason": "Official scenario requires reference fixture tool 'json_schema_2020_12_tool' in tools/list."
+        }
+      ]
+    }
+  ],
+  "totals_by_check_status": {
+    "SUCCESS": 106,
+    "FAILURE": 7,
+    "SKIPPED": 11,
+    "INFO": 2
+  },
+  "scenario_counts_by_classification": {
+    "pass": 13,
+    "fixture_assumption_limited_only": 4,
+    "not_applicable_info_or_skip": 1
+  },
+  "supplementary_verifications": {
+    "tools_list_count": 12,
+    "all_tools_inputSchema_valid_draft_2020_12": true,
+    "draft_2020_12_schema_errors": [],
+    "mcp_name_ows_whitespace_valid_args_probes": {
+      "2026-07-28": {
+        "http_status": 200,
+        "has_error": false,
+        "isError": false,
+        "pass": true
+      },
+      "2025-11-25": {
+        "http_status": 200,
+        "has_error": false,
+        "isError": false,
+        "pass": true
+      }
+    },
+    "active_skills_listed_count": 1
+  }
+}

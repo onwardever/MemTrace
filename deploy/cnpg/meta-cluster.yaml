@@ -1,0 +1,72 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: memtrace-meta
+  labels:
+    app: memtrace
+    memtrace.io/role: metadata
+spec:
+  instances: 3
+  imageName: memtrace/pg-cnpg:18
+  imagePullPolicy: IfNotPresent
+  superuserSecret:
+    name: memtrace-superuser
+  postgresql:
+    parameters:
+      max_connections: '300'
+      wal_level: replica
+      track_commit_timestamp: 'on'
+      hnsw.ef_search: '100'
+    shared_preload_libraries:
+    - pg_textsearch
+    synchronous:
+      method: any
+      dataDurability: required
+      failoverQuorum: true
+      number: 1
+  bootstrap:
+    initdb:
+      database: memtrace_meta
+      owner: memtrace_owner
+      secret:
+        name: memtrace-owner-secret
+      postInitSQL:
+      - CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS
+      - CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS
+      postInitApplicationSQL:
+      - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS btree_gist WITH SCHEMA public
+      - CREATE EXTENSION IF NOT EXISTS pg_textsearch
+  storage:
+    size: 20Gi
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: topology.kubernetes.io/zone
+  enableSuperuserAccess: true
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Pooler
+metadata:
+  name: memtrace-meta-pooler
+spec:
+  cluster:
+    name: memtrace-meta
+  instances: 3
+  type: rw
+  pgbouncer:
+    poolMode: session
+    parameters:
+      max_client_conn: '2000'
+      default_pool_size: '40'
+      server_reset_query: DISCARD ALL
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-meta-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      cnpg.io/cluster: memtrace-meta

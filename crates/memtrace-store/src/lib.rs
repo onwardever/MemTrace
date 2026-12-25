@@ -1,0 +1,26 @@
+pub mod authz;
+pub mod branch;
+pub mod commits;
+pub mod context_block;
+pub mod embed;
+pub mod engine;
+pub mod error;
+pub mod facts;
+pub mod fact_view;
+pub mod llm;
+pub mod mount;
+pub mod ops;
+pub mod pool;
+pub mod proc;
+pub mod recall;
+pub mod search_text;
+pub mod sharding;
+pub mod spaces;
+
+pub use authz::AuthContext;
+pub use embed::{EmbeddingProfile, EmbeddingProvider, LocalFeatureHashEmbedder};
+pub use engine::{partial_hnsw_index_name, Engine, EngineConfig, TransferHandler};
+pub use error::{StoreError, SResult};
+pub use llm::{LlmExtractor, OfflineHeuristicExtractor};
+pub use pool::{Store, StoreConfig};
+pub use sharding::{ShardPoolRouter, ShardRouteInfo};

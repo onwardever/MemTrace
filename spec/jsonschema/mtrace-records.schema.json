@@ -1,0 +1,996 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.memtrace.dev/mtrace/v1/mtrace-records.schema.json",
+  "title": "MemTrace Logical Record Definitions v1",
+  "$comment": "Records are forward-compatible for unknown optional fields unless listed in manifest.required_features. Security-critical nested AST and step objects are closed (additionalProperties=false) so unknown operators/steps fail validation.",
+  "$defs": {
+    "commonUuid": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/uuid" },
+    "timestamp": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/timestamp" },
+    "principalRef": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/principalRef" },
+    "sha256": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/sha256Digest" },
+
+    "spaceRecord": {
+      "type": "object",
+      "required": ["record_type", "record_version", "space_id", "owner_principal_id", "space_kind", "created_at"],
+      "properties": {
+        "record_type": { "const": "space" },
+        "record_version": { "type": "integer", "const": 1 },
+        "space_id": { "$ref": "#/$defs/commonUuid" },
+        "owner_principal_id": { "$ref": "#/$defs/principalRef" },
+        "space_kind": {
+          "enum": ["user_profile", "agent_experience", "domain_knowledge", "project_context", "skill_library", "shared_brain"]
+        },
+        "ontology_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "policy_template": {
+          "type": "object",
+          "properties": {
+            "consolidation_mode": { "enum": ["propose", "auto", "manual"] },
+            "hot_window_days": { "type": "integer", "minimum": 1, "maximum": 36500 },
+            "ordering": { "enum": ["strict_serial", "pipelined_ordered_commit"] },
+            "data_residency": { "enum": ["external_llm_allowed", "local_models_only", "deterministic_only"] }
+          }
+        },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "branchRecord": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "branch_id",
+        "space_id",
+        "name",
+        "parent_branch_id",
+        "fork_parent_local_seq",
+        "head_local_seq",
+        "head_commit_id",
+        "status"
+      ],
+      "properties": {
+        "record_type": { "const": "branch" },
+        "record_version": { "type": "integer", "const": 1 },
+        "branch_id": { "$ref": "#/$defs/commonUuid" },
+        "space_id": { "$ref": "#/$defs/commonUuid" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "parent_branch_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "fork_parent_local_seq": {
+          "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+        },
+        "head_local_seq": { "type": "integer", "minimum": 1 },
+        "head_commit_id": { "$ref": "#/$defs/commonUuid" },
+        "status": { "enum": ["active", "archived", "merged"] }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "parent_branch_id": { "type": "null" } },
+            "required": ["parent_branch_id"]
+          },
+          "then": {
+            "properties": {
+              "fork_parent_local_seq": { "type": "null" }
+            }
+          },
+          "else": {
+            "properties": {
+              "fork_parent_local_seq": { "type": "integer", "minimum": 1 }
+            }
+          }
+        }
+      ]
+    },
+
+    "commitRecord": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "commit_id",
+        "branch_id",
+        "local_seq",
+        "parent_commit_id",
+        "committed_at",
+        "author_principal_id",
+        "reason",
+        "policy_version",
+        "batch_hash"
+      ],
+      "properties": {
+        "record_type": { "const": "commit" },
+        "record_version": { "type": "integer", "const": 1 },
+        "commit_id": { "$ref": "#/$defs/commonUuid" },
+        "branch_id": { "$ref": "#/$defs/commonUuid" },
+        "local_seq": { "type": "integer", "minimum": 1 },
+        "parent_commit_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "committed_at": { "$ref": "#/$defs/timestamp" },
+        "author_principal_id": { "$ref": "#/$defs/principalRef" },
+        "actor_agent_id": {
+          "anyOf": [{ "$ref": "#/$defs/principalRef" }, { "type": "null" }]
+        },
+        "reason": { "type": "string", "maxLength": 1024 },
+        "policy_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "prev_hash": {
+          "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }]
+        },
+        "batch_hash": { "$ref": "#/$defs/sha256" }
+      }
+    },
+
+    "predicateDef": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "name",
+        "value_type",
+        "cardinality",
+        "temporal_kind",
+        "conflict_scope_dims",
+        "authority_policy",
+        "mutually_exclusive_with",
+        "pii_class",
+        "ontology_version"
+      ],
+      "properties": {
+        "record_type": { "const": "predicate_def" },
+        "record_version": { "type": "integer", "const": 1 },
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "value_type": { "enum": ["entity", "string", "number", "boolean", "json"] },
+        "cardinality": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/cardinality" },
+        "temporal_kind": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/temporalKind" },
+        "conflict_scope_dims": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+          "uniqueItems": true
+        },
+        "authority_policy": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/authorityPolicy" },
+        "mutually_exclusive_with": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+          "uniqueItems": true
+        },
+        "pii_class": { "enum": ["none", "low", "moderate", "high", "restricted"] },
+        "ontology_version": { "type": "string", "minLength": 1, "maxLength": 64 }
+      }
+    },
+
+    "entityRecord": {
+      "type": "object",
+      "required": ["record_type", "record_version", "entity_id", "entity_type", "canonical_name", "external_keys", "created_at"],
+      "properties": {
+        "record_type": { "const": "entity" },
+        "record_version": { "type": "integer", "const": 1 },
+        "entity_id": { "$ref": "#/$defs/commonUuid" },
+        "entity_type": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]{0,63}$" },
+        "canonical_name": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+        },
+        "external_keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key_type", "normalized_value"],
+            "additionalProperties": false,
+            "properties": {
+              "key_type": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+              "normalized_value": { "type": "string", "minLength": 1, "maxLength": 512 }
+            }
+          }
+        },
+        "profile_revision_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "merged_into_entity_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "episodeRecord": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "episode_id",
+        "actor_id",
+        "experiencer_id",
+        "subject_ids",
+        "source_kind",
+        "trust_tier",
+        "modality",
+        "polarity",
+        "reference_time",
+        "occurred_during",
+        "time_precision",
+        "sensitivity",
+        "legal_hold",
+        "erased_at",
+        "created_at"
+      ],
+      "properties": {
+        "record_type": { "const": "episode" },
+        "record_version": { "type": "integer", "const": 1 },
+        "episode_id": { "$ref": "#/$defs/commonUuid" },
+        "session_id": { "type": ["string", "null"], "maxLength": 128 },
+        "actor_id": { "$ref": "#/$defs/principalRef" },
+        "experiencer_id": { "$ref": "#/$defs/principalRef" },
+        "subject_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/principalRef" },
+          "uniqueItems": true
+        },
+        "source_kind": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/sourceKind" },
+        "trust_tier": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/trustTier" },
+        "modality": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/modality" },
+        "polarity": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/polarity" },
+        "reference_time": { "$ref": "#/$defs/timestamp" },
+        "occurred_during": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval" },
+        "time_precision": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/timePrecision" },
+        "time_zone": { "type": "string", "maxLength": 64 },
+        "time_text": { "type": "string", "maxLength": 256 },
+        "content": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["inline_text"],
+              "additionalProperties": false,
+              "properties": {
+                "inline_text": { "type": "string", "minLength": 1 },
+                "media_type": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["inline_json"],
+              "additionalProperties": false,
+              "properties": {
+                "inline_json": {},
+                "media_type": { "const": "application/json" }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["blob_sha256", "byte_size"],
+              "additionalProperties": false,
+              "properties": {
+                "blob_sha256": { "$ref": "#/$defs/sha256" },
+                "byte_size": { "type": "integer", "minimum": 0 },
+                "media_type": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            }
+          ]
+        },
+        "content_sha256": { "$ref": "#/$defs/sha256" },
+        "sensitivity": { "enum": ["public", "internal", "confidential", "pii"] },
+        "retention_until": {
+          "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }]
+        },
+        "legal_hold": { "type": "boolean" },
+        "erased_at": {
+          "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }]
+        },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "erased_at": { "type": "string" } },
+            "required": ["erased_at"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                { "required": ["content"] },
+                { "required": ["content_sha256"] }
+              ]
+            }
+          },
+          "else": {
+            "required": ["content", "content_sha256"]
+          }
+        }
+      ]
+    },
+
+    "assertionRevision": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "revision_id",
+        "assertion_id",
+        "slot_id",
+        "subject_entity_id",
+        "predicate_id",
+        "object",
+        "scope",
+        "scope_hash",
+        "valid_during",
+        "time_precision",
+        "reference_time",
+        "modality",
+        "polarity",
+        "confidence",
+        "status",
+        "epistemic_origin",
+        "created_at",
+        "tx_from"
+      ],
+      "properties": {
+        "record_type": { "const": "assertion_revision" },
+        "record_version": { "type": "integer", "const": 1 },
+        "revision_id": { "$ref": "#/$defs/commonUuid" },
+        "assertion_id": { "$ref": "#/$defs/commonUuid" },
+        "slot_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "subject_entity_id": { "$ref": "#/$defs/commonUuid" },
+        "predicate_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,63}$" },
+        "object": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["kind", "entity_id"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "const": "entity" },
+                "entity_id": { "$ref": "#/$defs/commonUuid" }
+              }
+            },
+            {
+              "type": "object",
+              "required": ["kind", "value"],
+              "additionalProperties": false,
+              "properties": {
+                "kind": { "const": "value" },
+                "value": {}
+              }
+            }
+          ]
+        },
+        "scope": { "type": "object" },
+        "scope_hash": { "$ref": "#/$defs/sha256" },
+        "valid_during": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval" },
+        "time_precision": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/timePrecision" },
+        "time_text": { "type": "string", "maxLength": 256 },
+        "reference_time": { "$ref": "#/$defs/timestamp" },
+        "modality": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/modality" },
+        "polarity": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/polarity" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "status": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/assertionStatus" },
+        "epistemic_origin": { "enum": ["observed", "stated", "inferred", "imported", "corrected"] },
+        "source_committed_at": {
+          "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }]
+        },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "tx_from": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "evidenceLink": {
+      "type": "object",
+      "required": ["record_type", "record_version", "evidence_id", "revision_id", "episode_id", "role", "span_start", "span_end", "quote_sha256"],
+      "properties": {
+        "record_type": { "const": "evidence_link" },
+        "record_version": { "type": "integer", "const": 1 },
+        "evidence_id": { "$ref": "#/$defs/commonUuid" },
+        "revision_id": { "$ref": "#/$defs/commonUuid" },
+        "episode_id": { "$ref": "#/$defs/commonUuid" },
+        "role": { "enum": ["supports", "contradicts"] },
+        "span_start": {
+          "anyOf": [{ "type": "integer", "minimum": 0 }, { "type": "null" }]
+        },
+        "span_end": {
+          "anyOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }]
+        },
+        "quote_sha256": {
+          "anyOf": [{ "$ref": "#/$defs/sha256" }, { "type": "null" }]
+        }
+      }
+    },
+
+    "revisionLink": {
+      "type": "object",
+      "required": ["record_type", "record_version", "from_revision_id", "to_revision_id", "link_type", "created_by", "created_at"],
+      "properties": {
+        "record_type": { "const": "revision_link" },
+        "record_version": { "type": "integer", "const": 1 },
+        "from_revision_id": { "$ref": "#/$defs/commonUuid" },
+        "to_revision_id": { "$ref": "#/$defs/commonUuid" },
+        "link_type": {
+          "enum": [
+            "SUPERSEDES",
+            "CONTRADICTS",
+            "CORROBORATES",
+            "DERIVED_FROM",
+            "DUPLICATE_OF",
+            "SPECIALIZES",
+            "EXCEPTION_TO"
+          ]
+        },
+        "created_by": { "$ref": "#/$defs/principalRef" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "branchHistoryEntry": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "branch_id",
+        "assertion_id",
+        "revision_id",
+        "state",
+        "local_seq_from",
+        "local_seq_to",
+        "tx_from",
+        "tx_to"
+      ],
+      "properties": {
+        "record_type": { "const": "branch_history_entry" },
+        "record_version": { "type": "integer", "const": 1 },
+        "branch_id": { "$ref": "#/$defs/commonUuid" },
+        "assertion_id": { "$ref": "#/$defs/commonUuid" },
+        "revision_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        },
+        "state": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/assertionStatus" },
+        "local_seq_from": { "type": "integer", "minimum": 1 },
+        "local_seq_to": {
+          "anyOf": [{ "type": "integer", "minimum": 2 }, { "type": "null" }]
+        },
+        "tx_from": { "$ref": "#/$defs/timestamp" },
+        "tx_to": {
+          "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "state": { "const": "retracted" } },
+            "required": ["state"]
+          },
+          "then": {
+            "properties": { "revision_id": { "type": "null" } }
+          },
+          "else": {
+            "properties": { "revision_id": { "$ref": "#/$defs/commonUuid" } }
+          }
+        }
+      ]
+    },
+
+    "observationRevision": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "observation_id",
+        "revision_id",
+        "statement",
+        "supporting_revision_ids",
+        "contradicting_revision_ids",
+        "root_episode_ids",
+        "root_proof_count",
+        "confidence",
+        "valid_during",
+        "status",
+        "covered_commit_id",
+        "created_at"
+      ],
+      "properties": {
+        "record_type": { "const": "observation_revision" },
+        "record_version": { "type": "integer", "const": 1 },
+        "observation_id": { "$ref": "#/$defs/commonUuid" },
+        "revision_id": { "$ref": "#/$defs/commonUuid" },
+        "statement": { "type": "string", "minLength": 1, "maxLength": 8192 },
+        "supporting_revision_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/commonUuid" },
+          "uniqueItems": true
+        },
+        "contradicting_revision_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/commonUuid" },
+          "uniqueItems": true
+        },
+        "root_episode_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/commonUuid" },
+          "uniqueItems": true
+        },
+        "root_proof_count": { "type": "integer", "minimum": 0 },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "valid_during": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval" },
+        "status": { "enum": ["active", "weakened", "disputed", "superseded"] },
+        "covered_commit_id": { "$ref": "#/$defs/commonUuid" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "conditionAst": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["op", "value"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "lit" },
+            "value": { "type": ["string", "number", "integer", "boolean", "null"] }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "path"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "var" },
+            "path": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_.]{0,127}$" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "left", "right"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "enum": ["eq", "neq", "lt", "lte", "gt", "gte"] },
+            "left": { "$ref": "#/$defs/conditionAst" },
+            "right": { "$ref": "#/$defs/conditionAst" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "left", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "in" },
+            "left": { "$ref": "#/$defs/conditionAst" },
+            "values": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 128,
+              "items": { "type": ["string", "number", "integer", "boolean", "null"] }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "arg"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "not" },
+            "arg": { "$ref": "#/$defs/conditionAst" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["op", "args"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "enum": ["all", "any"] },
+            "args": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 64,
+              "items": { "$ref": "#/$defs/conditionAst" }
+            }
+          }
+        }
+      ]
+    },
+
+    "workflowStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["step_id", "type", "capability", "input_template", "timeout_ms", "max_retries", "next"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "tool_call" },
+            "capability": { "type": "string", "pattern": "^[a-z][a-z0-9_.]{1,127}$" },
+            "tool_binding": { "type": ["string", "null"], "maxLength": 256 },
+            "input_template": { "type": "object" },
+            "output_key": { "type": ["string", "null"], "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$" },
+            "expected_output_schema": { "type": ["object", "null"] },
+            "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 120000 },
+            "max_retries": { "type": "integer", "minimum": 0, "maximum": 5 },
+            "next": {
+              "type": "array",
+              "maxItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["step_id", "type", "condition", "on_true", "on_false"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "branch" },
+            "condition": { "$ref": "#/$defs/conditionAst" },
+            "on_true": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "on_false": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["step_id", "type", "body_start", "loop_exit", "max_iterations"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "bounded_loop" },
+            "body_start": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "loop_exit": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "max_iterations": { "type": "integer", "minimum": 1, "maximum": 20 },
+            "condition": { "$ref": "#/$defs/conditionAst" }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["step_id", "type", "assertion", "on_failure", "next"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "verify" },
+            "assertion": { "$ref": "#/$defs/conditionAst" },
+            "on_failure": { "enum": ["fail", "human_review"] },
+            "next": {
+              "type": "array",
+              "maxItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["step_id", "type", "prompt", "next"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "human_approval" },
+            "prompt": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "next": {
+              "type": "array",
+              "maxItems": 1,
+              "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["step_id", "type", "outcome"],
+          "additionalProperties": false,
+          "properties": {
+            "step_id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+            "type": { "const": "end" },
+            "outcome": { "enum": ["success", "failure", "cancelled"] }
+          }
+        }
+      ]
+    },
+
+    "workflowSpec": {
+      "type": "object",
+      "required": [
+        "spec_version",
+        "entry_step",
+        "steps",
+        "required_capabilities",
+        "preconditions",
+        "postconditions"
+      ],
+      "properties": {
+        "spec_version": { "type": "integer", "const": 1 },
+        "entry_step": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$" },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/workflowStep" }
+        },
+        "required_capabilities": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "required": ["capability", "operation_class", "input_schema"],
+            "additionalProperties": false,
+            "properties": {
+              "capability": { "type": "string", "pattern": "^[a-z][a-z0-9_.]{1,127}$" },
+              "operation_class": { "enum": ["read", "state_change", "external_comm"] },
+              "input_schema": { "type": "object" }
+            }
+          }
+        },
+        "preconditions": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/conditionAst" }
+        },
+        "postconditions": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/conditionAst" }
+        }
+      }
+    },
+
+    "activationRecord": {
+      "type": "object",
+      "required": ["mode", "activated_by", "activated_at", "policy_version"],
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "enum": ["user_approval", "policy_auto_readonly", "verified_canary", "imported_pinned", "system_seed"]
+        },
+        "activated_by": { "$ref": "#/$defs/principalRef" },
+        "activated_at": { "$ref": "#/$defs/timestamp" },
+        "policy_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "explicit_risk_review": { "type": "boolean" },
+        "proposal_id": {
+          "anyOf": [{ "$ref": "#/$defs/commonUuid" }, { "type": "null" }]
+        }
+      }
+    },
+
+    "procedureVersion": {
+      "type": "object",
+      "required": [
+        "record_type",
+        "record_version",
+        "procedure_id",
+        "procedure_version_id",
+        "version_seq",
+        "name",
+        "display_description",
+        "kind",
+        "status",
+        "risk_tier",
+        "origin_trust_tier",
+        "target_role",
+        "scope",
+        "stats",
+        "derived_from_revision_ids",
+        "derived_from_episode_ids",
+        "created_by",
+        "valid_during",
+        "created_at"
+      ],
+      "properties": {
+        "record_type": { "const": "procedure_version" },
+        "record_version": { "type": "integer", "const": 1 },
+        "procedure_id": { "$ref": "#/$defs/commonUuid" },
+        "procedure_version_id": { "$ref": "#/$defs/commonUuid" },
+        "version_seq": { "type": "integer", "minimum": 1 },
+        "name": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(?!.*--)[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$"
+        },
+        "display_description": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "kind": { "enum": ["case", "rule", "workflow", "skill_package"] },
+        "status": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/procedureStatus" },
+        "risk_tier": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/riskTier" },
+        "origin_trust_tier": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/trustTier" },
+        "target_role": { "enum": ["orchestrator", "executor", "any"] },
+        "scope": { "type": "object" },
+        "rule": {
+          "type": "object",
+          "required": ["condition", "boundary"],
+          "additionalProperties": false,
+          "properties": {
+            "condition": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "instruction": { "type": "string", "minLength": 1, "maxLength": 2048 },
+            "avoid": { "type": "string", "minLength": 1, "maxLength": 2048 },
+            "boundary": { "type": "string", "minLength": 1, "maxLength": 1024 },
+            "rationale": { "type": "string", "maxLength": 2048 }
+          },
+          "anyOf": [
+            { "required": ["instruction"] },
+            { "required": ["avoid"] }
+          ]
+        },
+        "workflow": { "$ref": "#/$defs/workflowSpec" },
+        "skill_files": {
+          "type": "array",
+          "maxItems": 512,
+          "items": {
+            "type": "object",
+            "required": ["path", "sha256", "size_bytes", "kind"],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^(SKILL.md|(references|assets|scripts)/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+){0,3})$"
+              },
+              "sha256": { "$ref": "#/$defs/sha256" },
+              "size_bytes": { "type": "integer", "minimum": 0 },
+              "kind": { "enum": ["skill_md", "reference", "asset", "script"] }
+            }
+          }
+        },
+        "compatibility": { "type": "string", "maxLength": 500 },
+        "stats": {
+          "type": "object",
+          "required": ["helpful_root_count", "harmful_root_count", "exposure_count", "verified_runs"],
+          "additionalProperties": false,
+          "properties": {
+            "helpful_root_count": { "type": "integer", "minimum": 0 },
+            "harmful_root_count": { "type": "integer", "minimum": 0 },
+            "exposure_count": { "type": "integer", "minimum": 0 },
+            "verified_runs": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "derived_from_revision_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/commonUuid" },
+          "uniqueItems": true
+        },
+        "derived_from_episode_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/commonUuid" },
+          "uniqueItems": true
+        },
+        "created_by": { "$ref": "#/$defs/principalRef" },
+        "model_provenance": {
+          "type": "object",
+          "required": ["model_id", "prompt_version"],
+          "additionalProperties": false,
+          "properties": {
+            "model_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+            "prompt_version": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        },
+        "activation": { "$ref": "#/$defs/activationRecord" },
+        "valid_during": { "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/validInterval" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "kind": { "const": "rule" } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["rule"] }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "workflow" } },
+            "required": ["kind"]
+          },
+          "then": { "required": ["workflow"] }
+        },
+        {
+          "if": {
+            "properties": { "kind": { "const": "skill_package" } },
+            "required": ["kind"]
+          },
+          "then": {
+            "required": ["skill_files"],
+            "properties": {
+              "skill_files": {
+                "minItems": 1,
+                "contains": {
+                  "type": "object",
+                  "required": ["path"],
+                  "properties": { "path": { "const": "SKILL.md" } }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "active" } },
+            "required": ["status"]
+          },
+          "then": { "required": ["activation"] }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "active" },
+              "risk_tier": { "const": "state_changing" }
+            },
+            "required": ["status", "risk_tier"]
+          },
+          "then": {
+            "properties": {
+              "activation": {
+                "properties": {
+                  "mode": { "enum": ["user_approval", "verified_canary"] }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "active" },
+              "risk_tier": { "enum": ["external_comm", "privileged"] }
+            },
+            "required": ["status", "risk_tier"]
+          },
+          "then": {
+            "properties": {
+              "activation": {
+                "required": ["mode", "explicit_risk_review"],
+                "properties": {
+                  "mode": { "const": "user_approval" },
+                  "explicit_risk_review": { "const": true }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": { "const": "active" },
+              "origin_trust_tier": { "const": "external_untrusted" }
+            },
+            "required": ["status", "origin_trust_tier"]
+          },
+          "then": {
+            "properties": {
+              "activation": {
+                "required": ["mode", "explicit_risk_review"],
+                "properties": {
+                  "mode": { "const": "user_approval" },
+                  "explicit_risk_review": { "const": true }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+
+    "contextBlock": {
+      "type": "object",
+      "required": ["record_type", "record_version", "block_id", "scope", "label", "content", "token_limit", "pinned", "write_policy", "version", "updated_at"],
+      "properties": {
+        "record_type": { "const": "context_block" },
+        "record_version": { "type": "integer", "const": 1 },
+        "block_id": { "$ref": "#/$defs/commonUuid" },
+        "scope": { "enum": ["session", "branch", "space"] },
+        "session_id": { "type": ["string", "null"], "maxLength": 128 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "content": { "type": "string", "maxLength": 32768 },
+        "token_limit": { "type": "integer", "minimum": 1, "maximum": 32768 },
+        "pinned": { "type": "boolean" },
+        "write_policy": { "enum": ["owner_only", "agents_with_grant", "consolidator_read_only"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "originIdentityMapEntry": {
+      "type": "object",
+      "required": ["record_type", "record_version", "origin_namespace", "source_space_id", "source_id", "target_id", "item_kind", "mapped_at"],
+      "properties": {
+        "record_type": { "const": "origin_identity_map_entry" },
+        "record_version": { "type": "integer", "const": 1 },
+        "origin_namespace": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "source_space_id": { "$ref": "#/$defs/commonUuid" },
+        "source_id": { "$ref": "#/$defs/commonUuid" },
+        "target_id": { "$ref": "#/$defs/commonUuid" },
+        "item_kind": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+        "mapped_at": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  }
+}

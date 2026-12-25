@@ -1,0 +1,1 @@
+{"record_type":"space","record_version":1,"space_id":"00000002-1111-4111-8111-000000000002","owner_principal_id":"user:alice","space_kind":"project_context","ontology_version":"1","policy_template":{"consolidation_mode":"propose","hot_window_days":90,"ordering":"strict_serial","data_residency":"local_models_only"},"created_at":"2025-01-10T09:58:00Z"}

@@ -1,0 +1,22 @@
+[Unit]
+Description=MemTrace background consolidation and extraction worker loop
+After=memtrace.service network-online.target
+Requires=memtrace.service
+
+[Service]
+Type=simple
+User=memtrace
+Group=memtrace
+EnvironmentFile=/etc/memtrace/memtrace.env
+ExecStart=/usr/local/bin/memtrace worker --config /etc/memtrace/config.toml
+Restart=on-failure
+RestartSec=5s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

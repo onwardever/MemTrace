@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.memtrace.dev/common/v1/common.schema.json",
+  "title": "MemTrace Shared Definitions",
+  "$comment": "Canonical types shared by the .mtrace format and MCP tool schemas. Format assertions (format: date-time, uuid) MUST be enabled by validators.",
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(?:Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "principalRef": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z][A-Za-z0-9_:-]{0,127}$",
+      "$comment": "Dot is intentionally disallowed so principal IDs are delimiter-safe inside compact signed authz tickets."
+    },
+    "opaqueHandle": {
+      "type": "string",
+      "pattern": "^mh_[A-Za-z0-9_-]{22,64}$"
+    },
+    "mountProfileId": {
+      "type": "string",
+      "pattern": "^mprof_[A-Za-z0-9_-]{22,64}$"
+    },
+    "sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "validInterval": {
+      "$comment": "Half-open interval [from, to). to=null means open-ended infinity. Non-null to MUST be strictly greater than from (rule MT-DOM-INT-001).",
+      "type": "object",
+      "required": ["from", "to"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "#/$defs/timestamp" },
+        "to": {
+          "anyOf": [
+            { "$ref": "#/$defs/timestamp" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "timePrecision": {
+      "enum": ["instant", "second", "minute", "hour", "day", "month", "year"]
+    },
+    "trustTier": {
+      "enum": [
+        "owner_verified",
+        "authoritative_system",
+        "trusted_first_party",
+        "verified_tool",
+        "peer_agent",
+        "external_untrusted"
+      ]
+    },
+    "sourceKind": {
+      "enum": [
+        "user_direct",
+        "tool_verified",
+        "system_of_record",
+        "assistant_inferred",
+        "peer_agent",
+        "external_doc",
+        "web_untrusted"
+      ]
+    },
+    "modality": {
+      "enum": ["actual", "planned", "hypothetical", "reported"]
+    },
+    "polarity": {
+      "enum": ["positive", "negative"]
+    },
+    "assertionStatus": {
+      "enum": [
+        "active",
+        "corroborated",
+        "contested",
+        "disputed",
+        "superseded",
+        "retracted",
+        "candidate"
+      ]
+    },
+    "procedureStatus": {
+      "enum": [
+        "candidate",
+        "validating",
+        "shadow",
+        "active",
+        "deprecated",
+        "rejected",
+        "quarantined"
+      ]
+    },
+    "riskTier": {
+      "enum": ["read_only", "state_changing", "external_comm", "privileged"]
+    },
+    "mountMode": {
+      "enum": ["live_ro", "live_rw", "snapshot", "fork", "overlay"]
+    },
+    "consistency": {
+      "enum": ["strict", "session_causal", "per_space_snapshot", "eventual"]
+    },
+    "identityPolicy": {
+      "enum": ["provenance_preserve", "persona_transfer"]
+    },
+    "bindingStatus": {
+      "enum": ["compatible", "needs_binding", "incompatible", "unverified"]
+    },
+    "cardinality": {
+      "enum": ["one_per_scope", "many"]
+    },
+    "temporalKind": {
+      "enum": ["state", "event"]
+    },
+    "authorityPolicy": {
+      "type": "string",
+      "enum": [
+        "prefer_subject_statement",
+        "prefer_authoritative_source",
+        "prefer_direct_observation",
+        "prefer_verified_outcome",
+        "latest_verified_same_tier"
+      ]
+    },
+    "jsonSchemaObject": {
+      "type": "object"
+    }
+  }
+}

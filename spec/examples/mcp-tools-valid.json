@@ -1,0 +1,325 @@
+[
+  {
+    "tool": "memtrace_context",
+    "input": {
+      "query": "Alice 现在住哪里，工作时用什么编辑器？",
+      "token_budget": 1200,
+      "reference_time": "2025-08-04T10:00:00Z",
+      "consistency": "session_causal",
+      "memory_types": [
+        "semantic",
+        "procedural"
+      ],
+      "tool_manifest": [
+        {
+          "name": "read_file",
+          "description": "read workspace file"
+        }
+      ],
+      "include_provenance": true
+    },
+    "output": {
+      "pack_id": "000007d1-1111-4111-8111-0000000007d1",
+      "text": "[经历来源标注] 当前语义事实：Alice 自 2025-06-15 起住在上海。",
+      "sections": [
+        {
+          "section": "facts",
+          "items": [
+            {
+              "uri": "memtrace://spaces/00000002-1111-4111-8111-000000000002/revisions/00000193-1111-4111-8111-000000000193",
+              "space_id": "00000002-1111-4111-8111-000000000002",
+              "revision_id": "00000193-1111-4111-8111-000000000193",
+              "item_kind": "semantic",
+              "text": "Alice 住在上海",
+              "score": 0.91,
+              "status": "active",
+              "valid_interval": {
+                "from": "2025-06-15T00:00:00Z",
+                "to": null
+              },
+              "experiencer_id": "user:alice",
+              "citations": [
+                {
+                  "episode_id": "0000012e-1111-4111-8111-00000000012e",
+                  "span_start": 49,
+                  "span_end": 61,
+                  "quote": "搬到上海"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "snapshot_commits": [
+        {
+          "space_id": "00000002-1111-4111-8111-000000000002",
+          "branch_id": "0000000a-1111-4111-8111-00000000000a",
+          "commit_id": "00000066-1111-4111-8111-000000000066",
+          "local_seq": 2
+        }
+      ],
+      "causal_token": "ct_v1_eyJzaGFyZC0wIjoiMEEvMTIzIn0",
+      "budget_tokens": 1200,
+      "used_tokens": 418,
+      "partial": false,
+      "warnings": []
+    }
+  },
+  {
+    "tool": "memtrace_recall",
+    "input": {
+      "query": "搬家",
+      "space_ids": [
+        "00000002-1111-4111-8111-000000000002"
+      ],
+      "top_k": 5,
+      "include_disputed": false,
+      "explain": true,
+      "as_of": {
+        "valid_at": "2025-08-01T00:00:00Z"
+      }
+    },
+    "output": {
+      "results": [
+        {
+          "uri": "memtrace://revisions/00000193-1111-4111-8111-000000000193",
+          "space_id": "00000002-1111-4111-8111-000000000002",
+          "revision_id": "00000193-1111-4111-8111-000000000193",
+          "item_kind": "semantic",
+          "text": "搬到上海",
+          "score": 0.88
+        }
+      ],
+      "snapshot_commits": [
+        {
+          "space_id": "00000002-1111-4111-8111-000000000002",
+          "branch_id": "0000000a-1111-4111-8111-00000000000a",
+          "commit_id": "00000066-1111-4111-8111-000000000066",
+          "local_seq": 2
+        }
+      ],
+      "partial": false,
+      "underfilled": false
+    }
+  },
+  {
+    "tool": "memtrace_remember",
+    "input": {
+      "kind": "fact",
+      "content": "Alice 对花生过敏",
+      "space_id": "00000002-1111-4111-8111-000000000002",
+      "idempotency_key": "req-allergy-alice-001",
+      "sync": "raw",
+      "reference_time": "2025-08-04T09:00:00Z",
+      "fact": {
+        "subject_entity_id": "000000c9-1111-4111-8111-0000000000c9",
+        "predicate_id": "allergy_note",
+        "object_value": "花生过敏",
+        "confidence": 0.98
+      },
+      "source_kind": "user_direct"
+    },
+    "output": {
+      "status": "committed",
+      "deduplicated": false,
+      "commit_id": "000007d2-1111-4111-8111-0000000007d2",
+      "space_seq": 42
+    }
+  },
+  {
+    "tool": "memtrace_correct",
+    "input": {
+      "target_kind": "source",
+      "mode": "invalidate",
+      "reason": "撤回被污染的网页来源 episode",
+      "space_id": "00000002-1111-4111-8111-000000000002",
+      "selector": {
+        "source_episode_id": "00000131-1111-4111-8111-000000000131"
+      },
+      "idempotency_key": "revoke-web-ep5-001"
+    },
+    "output": {
+      "status": "applied",
+      "commit_id": "000007d3-1111-4111-8111-0000000007d3"
+    }
+  },
+  {
+    "tool": "memtrace_feedback",
+    "input": {
+      "verdict": "helpful",
+      "task_run_id": "run-2025-08-04-0007",
+      "pack_id": "000007d1-1111-4111-8111-0000000007d1",
+      "procedure_version_ids": [
+        "0000044d-1111-4111-8111-00000000044d"
+      ],
+      "outcome_score": 0.8
+    },
+    "output": {
+      "accepted": 1,
+      "deduplicated": 0
+    }
+  },
+  {
+    "tool": "memtrace_procedure",
+    "input": {
+      "action": "check_binding",
+      "procedure_version_id": "00000450-1111-4111-8111-000000000450",
+      "tool_manifest": [
+        {
+          "name": "read_file",
+          "server_id": "host-fs",
+          "input_schema": {
+            "type": "object",
+            "required": [
+              "path"
+            ]
+          }
+        }
+      ]
+    },
+    "output": {
+      "results": [],
+      "binding_report": [
+        {
+          "procedure_version_id": "00000450-1111-4111-8111-000000000450",
+          "status": "needs_binding",
+          "mapped_tools": [],
+          "missing_capabilities": [],
+          "notes": [
+            "Candidate read_file matches schema but requires explicit binding confirmation"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "tool": "memtrace_mount",
+    "input": {
+      "action": "create",
+      "name": "mount-agent-a-project-to-b",
+      "space_refs": [
+        {
+          "space_id": "00000002-1111-4111-8111-000000000002",
+          "mode": "overlay",
+          "ref_name": "main",
+          "priority": 10
+        }
+      ],
+      "identity_policy": "provenance_preserve",
+      "budget_tokens": 2000,
+      "ttl_seconds": 86400
+    },
+    "output": {
+      "mounts": [
+        {
+          "mount_id": "mh_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "mode": "overlay",
+          "space_id": "00000002-1111-4111-8111-000000000002",
+          "branch_id": "0000000c-1111-4111-8111-00000000000c",
+          "expires_at": "2025-09-02T00:00:00Z"
+        }
+      ],
+      "endpoint_url": "https://memtrace.example.com/mcp/mounts/mprof_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "mcp_config": {
+        "mcpServers": {
+          "memtrace-mounted-a": {
+            "url": "https://memtrace.example.com/mcp/mounts/mprof_BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
+          }
+        }
+      }
+    }
+  },
+  {
+    "tool": "memtrace_branch",
+    "input": {
+      "action": "merge",
+      "space_id": "00000002-1111-4111-8111-000000000002",
+      "branch_id": "0000000c-1111-4111-8111-00000000000c",
+      "target_branch_id": "0000000a-1111-4111-8111-00000000000a",
+      "expected_target_commit_id": "00000066-1111-4111-8111-000000000066",
+      "dry_run": true,
+      "message": "preview overlay merge"
+    },
+    "output": {
+      "action": "merge",
+      "status": "dry_run",
+      "diff": {
+        "added": 0,
+        "modified": 1,
+        "removed": 0,
+        "conflict_count": 0
+      },
+      "conflicts": []
+    }
+  },
+  {
+    "tool": "memtrace_consolidate",
+    "input": {
+      "target": "branch",
+      "mode": "propose",
+      "space_id": "00000002-1111-4111-8111-000000000002",
+      "branch_id": "0000000a-1111-4111-8111-00000000000a",
+      "kinds": [
+        "observations",
+        "procedures"
+      ],
+      "budget_max_tokens": 50000
+    },
+    "output": {
+      "status": "queued",
+      "job_id": "000007d4-1111-4111-8111-0000000007d4",
+      "proposal_ids": []
+    }
+  },
+  {
+    "tool": "memtrace_conflict",
+    "input": {
+      "action": "list",
+      "space_id": "00000002-1111-4111-8111-000000000002"
+    },
+    "output": {
+      "conflicts": [
+        {
+          "conflict_id": "000007d5-1111-4111-8111-0000000007d5",
+          "status": "open"
+        }
+      ],
+      "resolved": false
+    }
+  },
+  {
+    "tool": "memtrace_transfer",
+    "input": {
+      "action": "import",
+      "import_plan_id": "000007d6-1111-4111-8111-0000000007d6",
+      "plan_hash": "sha256:dcff6e57599f71e4147a161ae24bcf2068b5fae436dc986e3d57e0df011ddee7",
+      "dry_run": false,
+      "conflict_policy": "into_new_branch"
+    },
+    "output": {
+      "status": "running",
+      "job_id": "000007d7-1111-4111-8111-0000000007d7",
+      "import_plan_id": "000007d6-1111-4111-8111-0000000007d6"
+    }
+  },
+  {
+    "tool": "memtrace_inspect",
+    "input": {
+      "kind": "provenance",
+      "space_id": "00000002-1111-4111-8111-000000000002",
+      "revision_id": "00000193-1111-4111-8111-000000000193",
+      "limit": 20
+    },
+    "output": {
+      "kind": "provenance",
+      "records": [
+        {
+          "revision_id": "00000193-1111-4111-8111-000000000193",
+          "episode_ids": [
+            "0000012e-1111-4111-8111-00000000012e"
+          ]
+        }
+      ]
+    }
+  }
+]

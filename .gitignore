@@ -1,0 +1,10 @@
+/target/
+**/target/
+/deploy/docker/vendor/*.tar.gz
+deploy/docker/vendor/*.tar.gz
+*.profraw
+__pycache__/
+*.pyc
+.env
+node_modules/
+data/

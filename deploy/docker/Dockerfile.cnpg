@@ -1,0 +1,70 @@
+# Build context is the repository root.
+# Pre-fetch sources first with: bash scripts/fetch-vendor.sh
+# CloudNativePG operand image with source-built pgvector and pg_textsearch.
+# Both stages use the exact CNPG operand base so that glibc version, uid/gid (26),
+# barman-cloud binaries, PG binary PATH and server-dev header ABI match at runtime.
+ARG CNPG_BASE=ghcr.io/cloudnative-pg/postgresql:18
+ARG PG_MAJOR=18
+
+FROM ${CNPG_BASE} AS ext-builder
+ARG PG_MAJOR=18
+ARG PGVECTOR_VERSION=1.0.0
+ARG PG_TEXTSEARCH_VERSION=1.7.0
+# Optional Debian mirror root URL (containing /debian and /debian-security, e.g. https://mirrors.ustc.edu.cn).
+# Empty keeps the operand image's default sources.
+ARG DEBIAN_MIRROR=""
+
+USER root
+COPY deploy/docker/vendor/pgvector-${PGVECTOR_VERSION}.tar.gz /tmp/pgvector.tar.gz
+COPY deploy/docker/vendor/pg_textsearch-${PG_TEXTSEARCH_VERSION}.tar.gz /tmp/pg_textsearch.tar.gz
+
+RUN set -eux; \
+    printf 'Acquire::Retries=4;\nAcquire::https::Timeout=15;\nAcquire::http::Timeout=15;\nAcquire::Check-Valid-Until=false;\n' > /etc/apt/apt.conf.d/99memtrace-build; \
+    CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"; \
+    if [ -n "${DEBIAN_MIRROR}" ]; then \
+      DEB_BASE="${DEBIAN_MIRROR%/}"; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME} main" > /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian-security ${CODENAME}-security main" >> /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME}-updates main" >> /etc/apt/sources.list; \
+    elif [ "${CODENAME}" = "bullseye" ]; then \
+      DEB_BASE="https://archive.debian.org"; \
+      echo "deb ${DEB_BASE}/debian bullseye main" > /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian-security bullseye-security main" >> /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian bullseye-updates main" >> /etc/apt/sources.list; \
+    fi; \
+    PGDG_SUITE="${CODENAME}-pgdg"; \
+    echo "deb https://apt.postgresql.org/pub/repos/apt ${PGDG_SUITE} main" > /etc/apt/sources.list.d/pgdg.list; \
+    if ! apt-get -o Dir::Etc::sourcelist="sources.list.d/pgdg.list" -o Dir::Etc::sourceparts="-" -o Acquire::Retries=2 update; then \
+      echo "deb https://apt-archive.postgresql.org/pub/repos/apt ${PGDG_SUITE} main" > /etc/apt/sources.list.d/pgdg.list; \
+      rm -rf /var/lib/apt/lists; mkdir -p /var/lib/apt/lists/partial; \
+      apt-get -o Dir::Etc::sourcelist="sources.list.d/pgdg.list" -o Dir::Etc::sourceparts="-" -o Acquire::Retries=4 update; \
+    fi; \
+    apt-get update; \
+    SERVER_DEB_VER="$(pg_config --version | sed -n 's/.*(Debian \([^)]*\)).*/\1/p')"; \
+    if [ -z "$SERVER_DEB_VER" ]; then \
+      PG_NUM="$(pg_config --version | awk '{print $2}')"; \
+      SERVER_DEB_VER="$(apt-cache madison "postgresql-server-dev-${PG_MAJOR}" | awk -v v="${PG_NUM}-" 'index($3, v) == 1 {print $3; exit}')"; \
+    fi; \
+    apt-cache policy "postgresql-server-dev-${PG_MAJOR}"; \
+    apt-get install -y --no-install-recommends \
+      "postgresql-server-dev-${PG_MAJOR}=${SERVER_DEB_VER}" \
+      build-essential ca-certificates; \
+    PG_CONFIG_BIN="/usr/lib/postgresql/${PG_MAJOR}/bin/pg_config"; \
+    mkdir -p /tmp/src /stage; \
+    tar -xzf /tmp/pgvector.tar.gz -C /tmp/src; \
+    make -C "/tmp/src/pgvector-${PGVECTOR_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" -j"$(nproc)"; \
+    make -C "/tmp/src/pgvector-${PGVECTOR_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" DESTDIR=/stage install; \
+    tar -xzf /tmp/pg_textsearch.tar.gz -C /tmp/src; \
+    make -C "/tmp/src/pg_textsearch-${PG_TEXTSEARCH_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" -j"$(nproc)"; \
+    make -C "/tmp/src/pg_textsearch-${PG_TEXTSEARCH_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" DESTDIR=/stage install; \
+    rm -rf /var/lib/apt/lists/* /tmp/src /tmp/*.tar.gz
+
+FROM ${CNPG_BASE}
+ARG PG_MAJOR=18
+LABEL org.opencontainers.image.title="memtrace-cnpg-postgres" \
+      org.opencontainers.image.description="CloudNativePG operand image with source-built pgvector and pg_textsearch" \
+      org.opencontainers.image.licenses="PostgreSQL"
+USER root
+COPY --from=ext-builder /stage/ /
+RUN chmod -R a+rX /usr/lib/postgresql /usr/share/postgresql
+USER 26:102

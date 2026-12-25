@@ -1,0 +1,240 @@
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use memtrace_core::signing::{hex_lower, verify_hmac_ticket};
+use rand_core::{OsRng, RngCore};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::{PgConnection, PgPool, Row};
+use uuid::Uuid;
+
+use crate::authz::AuthContext;
+use crate::error::{StoreError, SResult};
+
+pub const MIGRATION_0001: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0001_initial_draft.sql"));
+pub const MIGRATION_0002: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0002_runtime_extensions.sql"));
+pub const MIGRATION_0003: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0003_security_and_branch_episodes.sql"));
+
+#[derive(Clone, Debug)]
+pub struct StoreConfig {
+    pub database_url: String,
+    pub app_database_url: Option<String>,
+    pub max_connections: u32,
+    pub statement_timeout_ms: u64,
+    pub hmac_key_hex: Option<String>,
+    pub default_tenant_id: Uuid,
+}
+
+impl StoreConfig {
+    pub fn from_url(url: &str) -> Self {
+        Self {
+            database_url: url.to_string(),
+            app_database_url: None,
+            max_connections: 16,
+            statement_timeout_ms: 15_000,
+            hmac_key_hex: None,
+            default_tenant_id: Uuid::from_u128(1),
+        }
+    }
+}
+
+pub struct Store {
+    pub admin_pool: PgPool,
+    pub app_pool: PgPool,
+    pub ticket_key: Vec<u8>,
+    pub config: StoreConfig,
+}
+
+impl Store {
+    pub async fn connect(config: StoreConfig) -> SResult<Arc<Self>> {
+        let timeout_str = config.statement_timeout_ms.to_string();
+        let admin_opts = PgConnectOptions::from_str(&config.database_url)
+            .map_err(|e| StoreError::internal(format!("invalid database url: {e}")))?
+            .statement_cache_capacity(0);
+        let admin_timeout = timeout_str.clone();
+        let admin_pool = PgPoolOptions::new()
+            .max_connections(config.max_connections.clamp(2, 64))
+            .acquire_timeout(Duration::from_secs(15))
+            .after_connect(move |conn: &mut PgConnection, _meta| {
+                let s = admin_timeout.clone();
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('statement_timeout', $1, false)").bind(s).execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .connect_with(admin_opts)
+            .await?;
+
+        let ks_exists: bool = sqlx::query_scalar("SELECT to_regclass('memtrace_private.key_store') IS NOT NULL")
+            .fetch_one(&admin_pool)
+            .await
+            .unwrap_or(false);
+        if !ks_exists {
+            run_migrations(&admin_pool).await?;
+        }
+
+        let mut role_tx = admin_pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock(1295986767)")
+            .execute(&mut *role_tx)
+            .await?;
+        sqlx::raw_sql("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_app') THEN CREATE ROLE memtrace_app NOLOGIN NOBYPASSRLS; END IF; IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='memtrace_migrator') THEN CREATE ROLE memtrace_migrator NOLOGIN BYPASSRLS; END IF; END $$;")
+            .execute(&mut *role_tx)
+            .await?;
+        role_tx.commit().await?;
+
+        let hmac_key = match &config.hmac_key_hex {
+            Some(h) => hex_decode(h)?,
+            None => {
+                let row = sqlx::query("SELECT hmac_key FROM memtrace_private.key_store WHERE id = 1")
+                    .fetch_optional(&admin_pool)
+                    .await?;
+                match row {
+                    Some(r) => r.try_get::<Vec<u8>, _>("hmac_key")?,
+                    None => {
+                        let mut key = vec![0u8; 32];
+                        OsRng.fill_bytes(&mut key);
+                        sqlx::query("INSERT INTO memtrace_private.key_store (id, hmac_key, key_version) VALUES (1, $1, 'v1') ON CONFLICT (id) DO NOTHING")
+                            .bind(&key)
+                            .execute(&admin_pool)
+                            .await?;
+                        let r = sqlx::query("SELECT hmac_key FROM memtrace_private.key_store WHERE id = 1")
+                            .fetch_one(&admin_pool)
+                            .await?;
+                        r.try_get::<Vec<u8>, _>("hmac_key")?
+                    }
+                }
+            }
+        };
+
+        let app_url = config.app_database_url.clone().unwrap_or_else(|| config.database_url.clone());
+        let app_opts = PgConnectOptions::from_str(&app_url)
+            .map_err(|e| StoreError::internal(format!("invalid app database url: {e}")))?
+            .statement_cache_capacity(0);
+        let app_timeout = timeout_str;
+        let app_pool = PgPoolOptions::new()
+            .max_connections(config.max_connections)
+            .acquire_timeout(Duration::from_secs(15))
+            .after_connect(move |conn: &mut PgConnection, _meta| {
+                let s = app_timeout.clone();
+                Box::pin(async move {
+                    sqlx::query("SELECT set_config('statement_timeout', $1, false)").bind(s).execute(&mut *conn).await?;
+                    sqlx::query("SET ROLE memtrace_app").execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .connect_with(app_opts)
+            .await?;
+
+        Ok(Arc::new(Self { admin_pool, app_pool, ticket_key: hmac_key, config }))
+    }
+
+    pub async fn migrate(&self) -> SResult<Vec<String>> {
+        run_migrations(&self.admin_pool).await
+    }
+
+    pub async fn run_in_tenant_tx<T, F, Fut>(&self, auth: &AuthContext, make_fut: F) -> SResult<T>
+    where
+        F: FnOnce(sqlx::Transaction<'static, sqlx::Postgres>) -> Fut,
+        Fut: std::future::Future<Output = (sqlx::Transaction<'static, sqlx::Postgres>, SResult<T>)> + Send,
+    {
+        let mut tx = self.app_pool.begin().await?;
+        let ticket = auth.mint_ticket(&self.ticket_key, 120)?;
+        sqlx::query("SELECT set_config('app.authz_ticket', $1, true)")
+            .bind(&ticket)
+            .execute(&mut *tx)
+            .await?;
+        let (tx_back, res) = make_fut(tx).await;
+        match res {
+            Ok(val) => {
+                tx_back.commit().await?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = tx_back.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    pub async fn verify_ticket_in_sql(&self, auth: &AuthContext) -> SResult<Option<(Uuid, String)>> {
+        let ticket = auth.mint_ticket(&self.ticket_key, 120)?;
+        let mut conn = self.app_pool.acquire().await?;
+        sqlx::query("SELECT set_config('app.authz_ticket', $1, true)")
+            .bind(&ticket)
+            .execute(&mut *conn)
+            .await?;
+        let row = sqlx::query("SELECT memtrace_ticket_tenant() AS t, memtrace_ticket_principal() AS p")
+            .fetch_one(&mut *conn)
+            .await?;
+        let t: Option<Uuid> = row.try_get("t")?;
+        let p: Option<String> = row.try_get("p")?;
+        Ok(t.zip(p))
+    }
+
+    pub fn decode_local_ticket(&self, ticket: &str) -> Option<(String, String)> {
+        verify_hmac_ticket(&self.ticket_key, ticket).map(|(t, p, _)| (t, p))
+    }
+
+    pub fn hmac_key_hex(&self) -> String {
+        hex_lower(&self.ticket_key)
+    }
+}
+
+async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {
+    let mut applied = Vec::new();
+    let mut tx = admin_pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(772314001)").execute(&mut *tx).await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS public._memtrace_migrations (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT clock_timestamp())")
+        .execute(&mut *tx)
+        .await?;
+
+    for (version, sql) in [
+        ("0001_initial_draft", MIGRATION_0001),
+        ("0002_runtime_extensions", MIGRATION_0002),
+        ("0003_security_and_branch_episodes", MIGRATION_0003),
+    ] {
+        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public._memtrace_migrations WHERE version = $1)")
+            .bind(version)
+            .fetch_one(&mut *tx)
+            .await?;
+        if exists {
+            continue;
+        }
+        let cleaned = strip_outer_tx(sql);
+        sqlx::raw_sql(&cleaned).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO public._memtrace_migrations (version) VALUES ($1)")
+            .bind(version)
+            .execute(&mut *tx)
+            .await?;
+        applied.push(version.to_string());
+    }
+    tx.commit().await?;
+    Ok(applied)
+}
+
+fn hex_decode(s: &str) -> SResult<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return Err(StoreError::internal("hex key must have even length"));
+    }
+    let mut out = Vec::with_capacity(s.len() / 2);
+    let bytes = s.as_bytes();
+    for i in (0..s.len()).step_by(2) {
+        let hi = (bytes[i] as char).to_digit(16).ok_or_else(|| StoreError::internal("bad hex"))?;
+        let lo = (bytes[i + 1] as char).to_digit(16).ok_or_else(|| StoreError::internal("bad hex"))?;
+        out.push(((hi << 4) | lo) as u8);
+    }
+    Ok(out)
+}
+
+fn strip_outer_tx(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len());
+    for line in sql.lines() {
+        let t = line.trim();
+        if t.eq_ignore_ascii_case("BEGIN;") || t.eq_ignore_ascii_case("COMMIT;") {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}

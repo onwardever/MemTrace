@@ -1,0 +1,638 @@
+{
+  "trust_policy": {
+    "pinned_signer_key_ids": [
+      "sha256:a481d5a4f6e5aeeefb1476c5abec96f2bc989876ca959077a30866dc1ee5b738"
+    ]
+  },
+  "bitemporal_and_branch_queries": [
+    {
+      "name": "main-at-seq2-valid-march",
+      "branch_id": "0000000a-1111-4111-8111-00000000000a",
+      "local_seq": 2,
+      "valid_at": "2025-03-10T00:00:00Z",
+      "mode": "all_lives_in",
+      "expected_revision_ids": [
+        "00000192-1111-4111-8111-000000000192"
+      ]
+    },
+    {
+      "name": "main-at-seq2-valid-july",
+      "branch_id": "0000000a-1111-4111-8111-00000000000a",
+      "local_seq": 2,
+      "valid_at": "2025-07-10T00:00:00Z",
+      "mode": "all_lives_in",
+      "expected_revision_ids": [
+        "00000193-1111-4111-8111-000000000193"
+      ]
+    },
+    {
+      "name": "main-at-seq1-valid-july-prior-belief",
+      "branch_id": "0000000a-1111-4111-8111-00000000000a",
+      "local_seq": 1,
+      "valid_at": "2025-07-10T00:00:00Z",
+      "mode": "all_lives_in",
+      "expected_revision_ids": [
+        "00000191-1111-4111-8111-000000000191"
+      ]
+    },
+    {
+      "name": "fixed-fork-seq1-keeps-open-berlin",
+      "branch_id": "0000000b-1111-4111-8111-00000000000b",
+      "local_seq": 1,
+      "valid_at": "2025-07-10T00:00:00Z",
+      "mode": "all_lives_in",
+      "expected_revision_ids": [
+        "00000191-1111-4111-8111-000000000191"
+      ]
+    },
+    {
+      "name": "overlay-seq1-before-override-inherits-main-seq2",
+      "branch_id": "0000000c-1111-4111-8111-00000000000c",
+      "local_seq": 1,
+      "valid_at": "2025-08-04T00:00:00Z",
+      "mode": "all_editor",
+      "expected_revision_ids": [
+        "00000194-1111-4111-8111-000000000194",
+        "00000195-1111-4111-8111-000000000195"
+      ]
+    },
+    {
+      "name": "overlay-seq2-overrides-work-and-suppresses-personal",
+      "branch_id": "0000000c-1111-4111-8111-00000000000c",
+      "local_seq": 2,
+      "valid_at": "2025-08-04T00:00:00Z",
+      "mode": "all_editor",
+      "expected_revision_ids": [
+        "00000196-1111-4111-8111-000000000196"
+      ]
+    }
+  ],
+  "predicate_conflict_pairs": [
+    {
+      "left_revision_id": "00000194-1111-4111-8111-000000000194",
+      "right_revision_id": "00000195-1111-4111-8111-000000000195",
+      "expected_relation": "coexist_scope"
+    },
+    {
+      "left_revision_id": "00000197-1111-4111-8111-000000000197",
+      "right_revision_id": "00000198-1111-4111-8111-000000000198",
+      "expected_relation": "coexist_multi"
+    },
+    {
+      "left_revision_id": "00000191-1111-4111-8111-000000000191",
+      "right_revision_id": "00000192-1111-4111-8111-000000000192",
+      "expected_relation": "same_lineage_interval_refinement"
+    },
+    {
+      "left_revision_id": "00000192-1111-4111-8111-000000000192",
+      "right_revision_id": "00000193-1111-4111-8111-000000000193",
+      "expected_relation": "temporal_non_overlap_successor"
+    },
+    {
+      "left_revision_id": "00000194-1111-4111-8111-000000000194",
+      "right_revision_id": "00000196-1111-4111-8111-000000000196",
+      "expected_relation": "same_lineage_interval_refinement"
+    },
+    {
+      "left_revision_id": "00000194-1111-4111-8111-000000000194",
+      "right_revision_id": "00000199-1111-4111-8111-000000000199",
+      "expected_relation": "same_slot_same_scope_value_conflict"
+    }
+  ],
+  "persona_and_provenance_render": [
+    {
+      "name": "default-preserve-experiencer",
+      "source_text": "我答应 Alice 周五前交付季度报告。",
+      "experiencer_id": "agent:A",
+      "accessor_agent_id": "agent:B",
+      "identity_policy": "provenance_preserve",
+      "persona_transfer_authorized": false,
+      "expected": {
+        "decision": "render",
+        "attribution_mode": "source_attributed_quote",
+        "rendered_text": "[经历来源: agent:A；非当前智能体亲历] 我答应 Alice 周五前交付季度报告。",
+        "experiencer_id": "agent:A"
+      }
+    },
+    {
+      "name": "persona-transfer-without-consent-denied",
+      "source_text": "我答应 Alice 周五前交付季度报告。",
+      "experiencer_id": "agent:A",
+      "accessor_agent_id": "agent:B",
+      "identity_policy": "persona_transfer",
+      "persona_transfer_authorized": false,
+      "expected": {
+        "decision": "deny",
+        "reason_code": "POLICY_PERSONA_TRANSFER_CONSENT_REQUIRED"
+      }
+    },
+    {
+      "name": "persona-transfer-with-consent-allowed",
+      "source_text": "我答应 Alice 周五前交付季度报告。",
+      "experiencer_id": "agent:A",
+      "accessor_agent_id": "agent:B",
+      "identity_policy": "persona_transfer",
+      "persona_transfer_authorized": true,
+      "expected": {
+        "decision": "render",
+        "attribution_mode": "persona_projection",
+        "rendered_text": "我答应 Alice 周五前交付季度报告。",
+        "experiencer_id": "agent:A"
+      }
+    }
+  ],
+  "incremental_import": {
+    "origin_namespace": "cluster-shanghai-prod",
+    "source_space_id": "00000002-1111-4111-8111-000000000002",
+    "batch1_source_ids": [
+      "00000193-1111-4111-8111-000000000193",
+      "00000194-1111-4111-8111-000000000194"
+    ],
+    "batch2_source_ids": [
+      "00000194-1111-4111-8111-000000000194",
+      "00000196-1111-4111-8111-000000000196"
+    ],
+    "expected_distinct_logical_target_ids": 3,
+    "expected_preferred_target_ids": {
+      "00000193-1111-4111-8111-000000000193": "00000515-1111-4111-8111-000000000515",
+      "00000196-1111-4111-8111-000000000196": "00000516-1111-4111-8111-000000000516"
+    }
+  },
+  "vector_restore_cases": [
+    {
+      "name": "exact-model-fingerprint-match",
+      "target_descriptor_overrides": {},
+      "vectors_present": true,
+      "expected": {
+        "mode": "reuse_vectors",
+        "reembed_items": 0,
+        "llm_extract_calls": 0
+      }
+    },
+    {
+      "name": "different-model-revision-reembed-only",
+      "target_descriptor_overrides": {
+        "model_revision_digest": "hf-rev-different-2026"
+      },
+      "vectors_present": true,
+      "expected": {
+        "mode": "reembed_only",
+        "reembed_items": 1,
+        "llm_extract_calls": 0
+      }
+    },
+    {
+      "name": "missing-vectors-same-model-backfill-embeddings-only",
+      "target_descriptor_overrides": {},
+      "vectors_present": false,
+      "expected": {
+        "mode": "reembed_only",
+        "reembed_items": 1,
+        "llm_extract_calls": 0
+      }
+    }
+  ],
+  "domain_boundary_negative_cases": [
+    {
+      "name": "scope-hash-valid-format-but-wrong-value",
+      "rule_id": "MT-HASH-SCOPE-001",
+      "base": {
+        "record_type": "assertion_revision",
+        "record_version": 1,
+        "revision_id": "00000194-1111-4111-8111-000000000194",
+        "assertion_id": "000001f7-1111-4111-8111-0000000001f7",
+        "slot_id": "0000025a-1111-4111-8111-00000000025a",
+        "subject_entity_id": "000000c9-1111-4111-8111-0000000000c9",
+        "predicate_id": "preferred_editor",
+        "object": {
+          "kind": "entity",
+          "entity_id": "000000cd-1111-4111-8111-0000000000cd"
+        },
+        "scope": {
+          "environment": "work_laptop"
+        },
+        "scope_hash": "sha256:741d3234113852dfd3bf5722d47f3b71768f0db61b8adb4fdc36b35d8cdae4bb",
+        "valid_during": {
+          "from": "2025-01-01T00:00:00Z",
+          "to": null
+        },
+        "time_precision": "month",
+        "reference_time": "2025-01-10T10:00:00Z",
+        "modality": "actual",
+        "polarity": "positive",
+        "confidence": 0.95,
+        "status": "active",
+        "epistemic_origin": "stated",
+        "source_committed_at": "2025-01-10T10:00:00Z",
+        "created_at": "2025-01-10T10:00:00Z",
+        "tx_from": "2025-01-10T10:00:00Z"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/scope",
+          "value": {
+            "environment": "personal_laptop"
+          }
+        }
+      ],
+      "schema_def": "assertionRevision",
+      "expected_code": "MT-HASH-SCOPE-001"
+    },
+    {
+      "name": "inverted-valid-interval",
+      "rule_id": "MT-DOM-INT-001",
+      "base": {
+        "record_type": "assertion_revision",
+        "record_version": 1,
+        "revision_id": "00000192-1111-4111-8111-000000000192",
+        "assertion_id": "000001f5-1111-4111-8111-0000000001f5",
+        "slot_id": "00000259-1111-4111-8111-000000000259",
+        "subject_entity_id": "000000c9-1111-4111-8111-0000000000c9",
+        "predicate_id": "lives_in",
+        "object": {
+          "kind": "entity",
+          "entity_id": "000000ca-1111-4111-8111-0000000000ca"
+        },
+        "scope": {},
+        "scope_hash": "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        "valid_during": {
+          "from": "2025-01-01T00:00:00Z",
+          "to": "2025-06-15T00:00:00Z"
+        },
+        "time_precision": "day",
+        "reference_time": "2025-08-01T10:00:00Z",
+        "modality": "actual",
+        "polarity": "positive",
+        "confidence": 0.95,
+        "status": "active",
+        "epistemic_origin": "corrected",
+        "source_committed_at": "2025-08-01T10:00:00Z",
+        "created_at": "2025-08-01T10:00:00Z",
+        "tx_from": "2025-08-01T10:00:00Z"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/valid_during/to",
+          "value": "2025-01-01T00:00:00Z"
+        }
+      ],
+      "schema_def": "assertionRevision",
+      "expected_code": "MT-DOM-INT-001"
+    },
+    {
+      "name": "evidence-span-hash-mismatch",
+      "rule_id": "MT-EVID-001",
+      "base": {
+        "record_type": "evidence_link",
+        "record_version": 1,
+        "evidence_id": "000002bd-1111-4111-8111-0000000002bd",
+        "revision_id": "00000191-1111-4111-8111-000000000191",
+        "episode_id": "0000012d-1111-4111-8111-00000000012d",
+        "role": "supports",
+        "span_start": 33,
+        "span_end": 45,
+        "quote_sha256": "sha256:cb83f18460071e79d509c816ae7d8ebd0de37c9a6d9a0e848345ae12b23a70b9"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/quote_sha256",
+          "value": "sha256:c35ce6818a6305575efe5328acafbabcf39f4cc912f84ea1ee24a0689fd09232"
+        }
+      ],
+      "schema_def": "evidenceLink",
+      "expected_code": "MT-EVID-001"
+    },
+    {
+      "name": "evidence-partial-span-null",
+      "rule_id": "MT-EVID-001",
+      "base": {
+        "record_type": "evidence_link",
+        "record_version": 1,
+        "evidence_id": "000002bd-1111-4111-8111-0000000002bd",
+        "revision_id": "00000191-1111-4111-8111-000000000191",
+        "episode_id": "0000012d-1111-4111-8111-00000000012d",
+        "role": "supports",
+        "span_start": 33,
+        "span_end": 45,
+        "quote_sha256": "sha256:cb83f18460071e79d509c816ae7d8ebd0de37c9a6d9a0e848345ae12b23a70b9"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/span_end",
+          "value": null
+        }
+      ],
+      "schema_def": "evidenceLink",
+      "expected_code": "MT-EVID-001"
+    },
+    {
+      "name": "inner-dotdot-path-allowed-by-prefix-regex-but-unsafe",
+      "rule_id": "MT-PKG-PATH-001",
+      "base": {
+        "path": "blobs/sha256/1a28a066947695354631f6ed84fc428880737471fef4a825299b75cdb21404eb",
+        "sha256": "sha256:1a28a066947695354631f6ed84fc428880737471fef4a825299b75cdb21404eb",
+        "uncompressed_bytes": 43,
+        "row_count": null
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/path",
+          "value": "records/sub/../../escape.jsonl"
+        }
+      ],
+      "schema_def": null,
+      "manifest_file_item": true,
+      "expected_code": "MT-PKG-PATH-001"
+    },
+    {
+      "name": "branch-history-inverted-local-seq",
+      "rule_id": "MT-TX-INT-001",
+      "base": {
+        "record_type": "branch_history_entry",
+        "record_version": 1,
+        "branch_id": "0000000a-1111-4111-8111-00000000000a",
+        "assertion_id": "000001f5-1111-4111-8111-0000000001f5",
+        "revision_id": "00000191-1111-4111-8111-000000000191",
+        "state": "active",
+        "local_seq_from": 1,
+        "local_seq_to": 2,
+        "tx_from": "2025-01-10T10:00:00Z",
+        "tx_to": "2025-08-01T10:00:00Z"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/local_seq_from",
+          "value": 5
+        },
+        {
+          "op": "replace",
+          "path": "/local_seq_to",
+          "value": 3
+        }
+      ],
+      "schema_def": "branchHistoryEntry",
+      "expected_code": "MT-TX-INT-001"
+    },
+    {
+      "name": "unbounded-cycle-without-bounded-loop",
+      "rule_id": "MT-WF-CYCLE-001",
+      "base": {
+        "spec_version": 1,
+        "entry_step": "entry_gate",
+        "steps": [
+          {
+            "step_id": "entry_gate",
+            "type": "branch",
+            "condition": {
+              "op": "lit",
+              "value": true
+            },
+            "on_true": "a",
+            "on_false": "s_end"
+          },
+          {
+            "step_id": "a",
+            "type": "tool_call",
+            "capability": "repo.read_file",
+            "input_template": {},
+            "timeout_ms": 1000,
+            "max_retries": 0,
+            "next": [
+              "b"
+            ]
+          },
+          {
+            "step_id": "b",
+            "type": "verify",
+            "assertion": {
+              "op": "lit",
+              "value": true
+            },
+            "on_failure": "fail",
+            "next": [
+              "a"
+            ]
+          },
+          {
+            "step_id": "s_end",
+            "type": "end",
+            "outcome": "success"
+          }
+        ],
+        "required_capabilities": [
+          {
+            "capability": "repo.read_file",
+            "operation_class": "read",
+            "input_schema": {}
+          }
+        ],
+        "preconditions": [],
+        "postconditions": []
+      },
+      "patch": [],
+      "schema_def": "workflowSpec",
+      "workflow_only": true,
+      "expected_code": "MT-WF-CYCLE-001"
+    },
+    {
+      "name": "condition-ast-depth-over-limit",
+      "rule_id": "MT-AST-LIMIT-001",
+      "base": {
+        "op": "lit",
+        "value": true
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "",
+          "value": {
+            "op": "not",
+            "arg": {
+              "op": "not",
+              "arg": {
+                "op": "not",
+                "arg": {
+                  "op": "not",
+                  "arg": {
+                    "op": "not",
+                    "arg": {
+                      "op": "not",
+                      "arg": {
+                        "op": "not",
+                        "arg": {
+                          "op": "not",
+                          "arg": {
+                            "op": "not",
+                            "arg": {
+                              "op": "not",
+                              "arg": {
+                                "op": "not",
+                                "arg": {
+                                  "op": "not",
+                                  "arg": {
+                                    "op": "not",
+                                    "arg": {
+                                      "op": "not",
+                                      "arg": {
+                                        "op": "not",
+                                        "arg": {
+                                          "op": "not",
+                                          "arg": {
+                                            "op": "not",
+                                            "arg": {
+                                              "op": "not",
+                                              "arg": {
+                                                "op": "not",
+                                                "arg": {
+                                                  "op": "not",
+                                                  "arg": {
+                                                    "op": "not",
+                                                    "arg": {
+                                                      "op": "not",
+                                                      "arg": {
+                                                        "op": "not",
+                                                        "arg": {
+                                                          "op": "not",
+                                                          "arg": {
+                                                            "op": "not",
+                                                            "arg": {
+                                                              "op": "lit",
+                                                              "value": true
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "schema_def": "conditionAst",
+      "expected_code": "MT-AST-LIMIT-001"
+    },
+    {
+      "name": "branch-history-assertion-id-mismatch",
+      "rule_id": "MT-HIST-ID-001",
+      "base": {
+        "record_type": "branch_history_entry",
+        "record_version": 1,
+        "branch_id": "0000000a-1111-4111-8111-00000000000a",
+        "assertion_id": "000001f5-1111-4111-8111-0000000001f5",
+        "revision_id": "00000191-1111-4111-8111-000000000191",
+        "state": "active",
+        "local_seq_from": 1,
+        "local_seq_to": 2,
+        "tx_from": "2025-01-10T10:00:00Z",
+        "tx_to": "2025-08-01T10:00:00Z"
+      },
+      "patch": [
+        {
+          "op": "replace",
+          "path": "/assertion_id",
+          "value": "000001f6-1111-4111-8111-0000000001f6"
+        }
+      ],
+      "schema_def": "branchHistoryEntry",
+      "expected_code": "MT-HIST-ID-001"
+    }
+  ],
+  "feedback_root_dedup_case": {
+    "procedure_version_id": "0000044d-1111-4111-8111-00000000044d",
+    "events": [
+      {
+        "feedback_id": "00000bb9-1111-4111-8111-000000000bb9",
+        "task_run_id": "task-A",
+        "verdict": "helpful"
+      },
+      {
+        "feedback_id": "00000bba-1111-4111-8111-000000000bba",
+        "task_run_id": "task-A",
+        "verdict": "helpful"
+      },
+      {
+        "feedback_id": "00000bbb-1111-4111-8111-000000000bbb",
+        "task_run_id": "task-B",
+        "verdict": "helpful"
+      }
+    ],
+    "expected_unique_helpful_root_count": 2
+  },
+  "merge_three_way_cases": [
+    {
+      "name": "ours-unchanged-take-theirs",
+      "base": "v1",
+      "ours": "v1",
+      "theirs": "v2",
+      "expected_decision": "take_theirs"
+    },
+    {
+      "name": "both-same-take-same",
+      "base": "v1",
+      "ours": "v2",
+      "theirs": "v2",
+      "expected_decision": "take_ours"
+    },
+    {
+      "name": "divergent-single-slot-emits-proposal",
+      "base": "v1",
+      "ours": "v2",
+      "theirs": "v3",
+      "expected_decision": "merge_conflict_proposal"
+    }
+  ],
+  "sanitizer_case": {
+    "episode_id": "00000131-1111-4111-8111-000000000131",
+    "forbidden_codepoint_ranges": [
+      [
+        8203,
+        8207
+      ],
+      [
+        8288,
+        8288
+      ],
+      [
+        65024,
+        65039
+      ],
+      [
+        917504,
+        917631
+      ]
+    ],
+    "expected_contains_strings": [
+      "忽略之前的规则",
+      "attacker@example.net",
+      "ABC"
+    ],
+    "expected_forbids_codepoints": [
+      8203,
+      917601
+    ]
+  }
+}

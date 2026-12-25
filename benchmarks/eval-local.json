@@ -1,0 +1,20 @@
+{
+  "measured_at": "2026-12-24T15:37:28.905903+00:00",
+  "space_id": "01a2a8b3-3cf8-72fd-b71a-8d46a8cd2954",
+  "num_episodic_queries": 8,
+  "episodic_recall_at_5": 1.0,
+  "episodic_mrr": 1.0,
+  "context_budget_compliance": true,
+  "episode_erase_applied": true,
+  "detail_ranks": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "notes": "Ground truth identified by unique anchor token embedded per document; queries are natural topical queries without anchors. Uses offline LocalFeatureHashEmbedder default profile."
+}

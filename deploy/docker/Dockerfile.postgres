@@ -1,0 +1,53 @@
+# Build context is the repository root.
+# Pre-fetch sources first with: bash scripts/fetch-vendor.sh
+ARG PG_BASE=public.ecr.aws/docker/library/postgres:18
+ARG PG_MAJOR=18
+
+FROM ${PG_BASE} AS ext-builder
+ARG PG_MAJOR=18
+ARG PGVECTOR_VERSION=1.0.0
+ARG PG_TEXTSEARCH_VERSION=1.7.0
+# Optional Debian mirror root URL (containing /debian and /debian-security); empty keeps image defaults.
+ARG DEBIAN_MIRROR=""
+
+USER root
+COPY deploy/docker/vendor/pgvector-${PGVECTOR_VERSION}.tar.gz /tmp/pgvector.tar.gz
+COPY deploy/docker/vendor/pg_textsearch-${PG_TEXTSEARCH_VERSION}.tar.gz /tmp/pg_textsearch.tar.gz
+
+RUN set -eux; \
+    printf 'Acquire::Retries=4;\nAcquire::http::Timeout=15;\nAcquire::https::Timeout=15;\n' > /etc/apt/apt.conf.d/99memtrace-build; \
+    CODENAME="$(. /etc/os-release && echo "${VERSION_CODENAME}")"; \
+    if [ -n "${DEBIAN_MIRROR}" ]; then \
+      DEB_HOSTPART="${DEBIAN_MIRROR#*://}"; DEB_BASE="http://${DEB_HOSTPART%/}"; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME} main" > /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian-security ${CODENAME}-security main" >> /etc/apt/sources.list; \
+      echo "deb ${DEB_BASE}/debian ${CODENAME}-updates main" >> /etc/apt/sources.list; \
+      rm -f /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    apt-get update; \
+    SERVER_DEB_VER="$(pg_config --version | sed -n 's/.*(Debian \([^)]*\)).*/\1/p')"; \
+    if [ -z "$SERVER_DEB_VER" ]; then \
+      PG_NUM="$(pg_config --version | awk '{print $2}')"; \
+      SERVER_DEB_VER="$(apt-cache madison "postgresql-server-dev-${PG_MAJOR}" | awk -v v="${PG_NUM}-" 'index($3, v) == 1 {print $3; exit}')"; \
+    fi; \
+    apt-cache policy "postgresql-server-dev-${PG_MAJOR}"; \
+    apt-get install -y --no-install-recommends \
+      "postgresql-server-dev-${PG_MAJOR}=${SERVER_DEB_VER}" \
+      build-essential ca-certificates; \
+    PG_CONFIG_BIN="/usr/lib/postgresql/${PG_MAJOR}/bin/pg_config"; \
+    mkdir -p /tmp/src /stage; \
+    tar -xzf /tmp/pgvector.tar.gz -C /tmp/src; \
+    make -C "/tmp/src/pgvector-${PGVECTOR_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" -j"$(nproc)"; \
+    make -C "/tmp/src/pgvector-${PGVECTOR_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" DESTDIR=/stage install; \
+    tar -xzf /tmp/pg_textsearch.tar.gz -C /tmp/src; \
+    make -C "/tmp/src/pg_textsearch-${PG_TEXTSEARCH_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" -j"$(nproc)"; \
+    make -C "/tmp/src/pg_textsearch-${PG_TEXTSEARCH_VERSION}" PG_CONFIG="$PG_CONFIG_BIN" DESTDIR=/stage install; \
+    rm -rf /var/lib/apt/lists/* /tmp/src /tmp/*.tar.gz
+
+FROM ${PG_BASE}
+ARG PG_MAJOR=18
+LABEL org.opencontainers.image.title="memtrace-postgres" \
+      org.opencontainers.image.description="PostgreSQL with source-built pgvector and pg_textsearch pinned to exact server-dev headers" \
+      org.opencontainers.image.licenses="PostgreSQL"
+COPY --from=ext-builder /stage/ /
+USER postgres

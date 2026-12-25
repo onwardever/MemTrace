@@ -1,0 +1,10 @@
+FROM public.ecr.aws/docker/library/rust:1-slim-bookworm
+ENV DEBIAN_FRONTEND=noninteractive
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      build-essential pkg-config ca-certificates curl git perl \
+      python3 zlib1g-dev; \
+    rm -rf /var/lib/apt/lists/*; \
+    cargo --version; rustc --version
+WORKDIR /work

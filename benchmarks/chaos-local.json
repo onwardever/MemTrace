@@ -1,0 +1,50 @@
+{
+  "suite": "MemTrace chaos ledger consistency test",
+  "started_at": "2026-12-24T15:37:44.645410+00:00",
+  "isolation": {
+    "pg_container": "memtrace-chaos-pg",
+    "server_container": "memtrace-chaos-server",
+    "untouched_other_containers": true
+  },
+  "phases": [
+    {
+      "phase": "pg_sigkill_restart",
+      "fault": {
+        "action": "docker kill -9 postgres + docker start",
+        "outage_detected_seconds": 5.4
+      },
+      "attempted_logical_ops": 2049,
+      "acknowledged_before_stop": 2049,
+      "transport_or_timeout_errors_during_fault": 12,
+      "unresolved_after_reconcile": 0,
+      "distinct_episode_ids_for_keys": 2049,
+      "db_episode_rows_for_phase_marker": 2049,
+      "exactly_once_effect_verified": true
+    },
+    {
+      "phase": "server_kill_and_restart",
+      "fault": {
+        "action": "SIGKILL memtrace via /proc + respawn serve",
+        "recovered": true,
+        "recovery_seconds": 3.51
+      },
+      "attempted_logical_ops": 1749,
+      "acknowledged_before_stop": 1743,
+      "transport_or_timeout_errors_during_fault": 36,
+      "unresolved_after_reconcile": 0,
+      "distinct_episode_ids_for_keys": 1749,
+      "db_episode_rows_for_phase_marker": 1749,
+      "exactly_once_effect_verified": true
+    }
+  ],
+  "space_id": "01a2a8b3-90f7-761c-a172-4ef1a9842b0d",
+  "space_seq_check": {
+    "min": 1,
+    "max": 3799,
+    "count": 3799,
+    "duplicates": 0,
+    "contiguous": true
+  },
+  "overall_ok": true,
+  "finished_at": "2026-12-24T15:39:02.642546+00:00"
+}

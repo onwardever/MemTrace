@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "name": "keygen",
+      "ok": true,
+      "detail": "key_id=sha256:0f409d9a936fb..."
+    },
+    {
+      "name": "migrate+doctor",
+      "ok": true,
+      "detail": "checks=17"
+    },
+    {
+      "name": "space create/list",
+      "ok": true,
+      "detail": "space_id=01a2a8b8-5fe..."
+    },
+    {
+      "name": "serve background HTTP healthz/readyz",
+      "ok": true,
+      "detail": "http://127.0.0.1:47981"
+    },
+    {
+      "name": "token issue + REST Bearer scope",
+      "ok": true,
+      "detail": "token_id=01a2a8b8-623"
+    },
+    {
+      "name": "mount create/list/revoke",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "transfer export (.mtrace tar signed)",
+      "ok": true,
+      "detail": "41472 bytes"
+    },
+    {
+      "name": "transfer import (signed + pinned key, MCP tool path)",
+      "ok": true,
+      "detail": "target_space=01a2a8b8-669..."
+    },
+    {
+      "name": "mcp --stdio local subprocess JSONL roundtrip",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mcp --stdio --proxy HTTP roundtrip",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "overall_ok": true
+}

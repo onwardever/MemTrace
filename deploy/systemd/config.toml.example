@@ -1,0 +1,12 @@
+database_url = "postgresql://postgres:change-me@127.0.0.1:5432/memtrace"
+listen = "127.0.0.1:8765"
+public_base_url = "http://127.0.0.1:8765"
+local_bearer_token = "replace-with-strong-random-token"
+allow_loopback_anonymous = false
+data_dir = "/var/lib/memtrace/data"
+max_connections = 16
+statement_timeout_ms = 15000
+enable_worker = true
+worker_poll_ms = 400
+data_residency_local_only = true
+hnsw_ef_search = 256
