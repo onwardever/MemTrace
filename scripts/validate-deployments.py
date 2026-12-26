@@ -199,6 +199,11 @@ def main():
         "scripts/retrieval_quality_bench.py",
         "scripts/longmemeval_bench.py",
         "scripts/real_embed_hnsw_bench.py",
+        "scripts/keycloak_oauth_e2e.py",
+        "scripts/dual_agent_host_e2e.py",
+        "scripts/claude_host_batch_c.py",
+        "scripts/local_llm_dual_agent_host.py",
+        "scripts/local_llm_host_supplement.py",
     ):
         ast.parse(pathlib.Path(py).read_text(encoding="utf-8"), filename=py)
 
@@ -218,6 +223,22 @@ def main():
     facts_rs = pathlib.Path("crates/memtrace-store/src/facts.rs").read_text(encoding="utf-8")
     assert "'procedure_version'" in facts_rs and "to_index_terms" in facts_rs
     print("Batch B channels schema, Chinese benchmark dataset, scripts AST and pool/procedural index checks OK")
+
+    mcp_h = pathlib.Path("crates/memtrace-server/src/mcp_handler.rs").read_text(encoding="utf-8")
+    assert "fn take_chars(" in mcp_h and "&raw[..4096]" not in mcp_h, "mcp_handler summarize_output must use UTF-8 safe char truncation and carry full context text"
+    assert "val[\"text\"].as_str()" in mcp_h, "memtrace_context MCP content text must include rendered grounding body"
+    mount_rs = pathlib.Path("crates/memtrace-store/src/mount.rs").read_text(encoding="utf-8")
+    assert 'sp_entry["commit_id"]' in mount_rs, "snapshot MountProfile must persist pinned commit_id in spec.spaces"
+    recall_rs = pathlib.Path("crates/memtrace-store/src/recall.rs").read_text(encoding="utf-8")
+    assert "profile_commit_pins" in recall_rs and "pair_pin" in recall_rs, "recall_candidates must apply MountProfile pinned commit watermarks"
+    embed_rs = pathlib.Path("crates/memtrace-store/src/embed.rs").read_text(encoding="utf-8")
+    assert "fn normalize_model_profile_id(" in embed_rs and "rev_digest" in embed_rs, "OpenAI profile ids/revision digests must satisfy .mtrace manifest schema"
+    proc_rs = pathlib.Path("crates/memtrace-store/src/proc.rs").read_text(encoding="utf-8")
+    bundle_rs = pathlib.Path("crates/memtrace-mtrace/src/bundle.rs").read_text(encoding="utf-8")
+    assert "fn normalize_procedure_activation(" in proc_rs and "normalize_procedure_activation(" in bundle_rs, "procedure activation must be canonicalized to activationRecord for .mtrace export/import"
+    authn_rs = pathlib.Path("crates/memtrace-server/src/authn.rs").read_text(encoding="utf-8")
+    assert "force_refresh: bool" in authn_rs and "find_jwk_decoding_key" in authn_rs, "JWKS must force-refresh once on unknown kid with timeout client"
+    print("Batch C host MCP content grounding, snapshot pin, manifest profile normalization and JWKS rotation checks OK")
     for wf in (".github/workflows/ci.yml", ".github/workflows/ha-pitr.yml"):
         wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
         assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"

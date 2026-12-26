@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "memtrace-mounted": {
+      "type": "stdio",
+      "command": "memtrace",
+      "args": [
+        "mcp",
+        "--stdio",
+        "--proxy",
+        "http://127.0.0.1:8765/mcp/mounts/<MOUNT_PROFILE_ID>"
+      ],
+      "env": {
+        "MEMTRACE_BEARER_TOKEN": "<BEARER_TOKEN>"
+      }
+    }
+  }
+}

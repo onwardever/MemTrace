@@ -445,3 +445,75 @@ fn security_and_format_unit_tests() {
     assert_eq!(prof["dim"], 1024);
     assert!(!m_recs.is_empty());
 }
+
+
+#[tokio::test]
+async fn approved_rule_export_passes_record_schema_and_imports_into_new_space() {
+    let env = spawn_env(PG17_HOST).await;
+    let owner = env.owner_auth();
+    let (space_id, _b) = env.create_space("skill_library").await;
+
+    let rule = env.call(&owner, "memtrace_remember", json!({
+        "kind": "rule", "space_id": space_id, "sync": "indexed", "source_kind": "user_direct",
+        "content": "PKG_SOP_MARKER_5521：回滚前先把 GW_ROLLBACK_MODE 设为 drain_only 并等待 45 秒排空。"
+    })).await;
+    assert!(rule.get("proposal_id").is_some(), "rule proposal created: {rule}");
+    let ap = env.call(&owner, "memtrace_conflict", json!({
+        "action": "approve", "proposal_id": rule["proposal_id"], "space_id": space_id
+    })).await;
+    assert_eq!(ap["resolved"], true, "proposal approved via public tool: {ap}");
+
+    let kp = generate_ed25519_keypair();
+    let ts = register_transfer(&env, |cfg| {
+        cfg.signing_private_key_pem = Some(kp.private_key_pkcs8_pem.clone());
+        cfg.pinned_signer_key_ids = vec![kp.key_id.clone()];
+    });
+
+    let exp = env.call(&owner, "memtrace_transfer", json!({
+        "action": "export", "space_id": space_id, "package_kind": "snapshot", "include_vectors": true
+    })).await;
+    assert_eq!(exp["status"], "completed", "export completed: {exp}");
+    let tar_path = PathBuf::from(exp["report"]["local_path"].as_str().unwrap());
+
+    let files = ts.load_files_from_local_path(&tar_path).expect("load exported .mtrace tar");
+    verify_package_files(
+        files,
+        &TrustPolicy { pinned_keys: vec![kp.key_id.clone()], allow_unsigned: false },
+    )
+    .expect("package containing memtrace_conflict-approved rule must pass full record schema + signature verification");
+
+    let plan = env.call(&owner, "memtrace_transfer", json!({
+        "action": "import_plan", "upload_url": format!("file://{}", tar_path.display()),
+        "conflict_policy": "into_new_space", "dry_run": false
+    })).await;
+    assert!(plan.get("import_plan_id").is_some(), "import_plan returns plan id: {plan}");
+    let imp = env.call(&owner, "memtrace_transfer", json!({
+        "action": "import", "dry_run": false,
+        "import_plan_id": plan["import_plan_id"], "plan_hash": plan["plan_hash"]
+    })).await;
+    assert_eq!(imp["status"], "completed", "import executed: {imp}");
+    let new_sid = imp["report"]["target_space_id"].as_str().unwrap().to_string();
+    let new_sid_u = Uuid::parse_str(&new_sid).unwrap();
+    let cands: Vec<(Uuid,)> = sqlx::query_as("SELECT procedure_version_id FROM procedure_versions WHERE space_id=$1 AND status='candidate'")
+        .bind(new_sid_u).fetch_all(&env.store.admin_pool).await.expect("query imported candidate procedures");
+    assert!(!cands.is_empty(), "cross-instance imported procedures must land as non-active candidates (no blind auto-activation)");
+
+    let rec_before = env.call(&owner, "memtrace_recall", json!({
+        "query": "PKG_SOP_MARKER_5521 drain_only", "space_ids": [new_sid], "top_k": 10, "memory_types": ["procedural"]
+    })).await;
+    assert!(!serde_json::to_string(&rec_before).unwrap().contains("PKG_SOP_MARKER_5521"), "candidate procedure must NOT enter active procedural recall before target re-approval: {rec_before}");
+
+    env.engine().set_procedure_status(&owner, new_sid_u, cands[0].0, "active", Some(json!({
+        "mode": "user_approval", "approved_by": "local:owner", "explicit_risk_review": true
+    }))).await.expect("target-side re-approval activates imported candidate");
+
+    let act_json: serde_json::Value = sqlx::query_scalar("SELECT activation FROM procedure_versions WHERE procedure_version_id=$1")
+        .bind(cands[0].0).fetch_one(&env.store.admin_pool).await.unwrap();
+    assert!(act_json.get("activated_at").is_some() && act_json.get("activated_by").is_some() && act_json.get("policy_version").is_some());
+    assert!(act_json.get("approved_by").is_none() && act_json.get("approved_at").is_none(), "stored activation uses canonical activationRecord keys: {act_json}");
+
+    let rec_after = env.call(&owner, "memtrace_recall", json!({
+        "query": "PKG_SOP_MARKER_5521 drain_only", "space_ids": [new_sid], "top_k": 10, "memory_types": ["procedural"]
+    })).await;
+    assert!(serde_json::to_string(&rec_after).unwrap().contains("PKG_SOP_MARKER_5521"), "re-approved procedure recallable in new space: {rec_after}");
+}

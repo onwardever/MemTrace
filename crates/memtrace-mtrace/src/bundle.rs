@@ -716,8 +716,14 @@ engine: &Engine,
                                 o["compatibility"] = json!(comp);
                             }
                         }
-                        if let Some(act) = pv.try_get::<Option<Value>, _>("activation")? {
-                            o["activation"] = act;
+                        let raw_act = pv.try_get::<Option<Value>, _>("activation")?;
+                        let st_s = pv.get::<String, _>("status");
+                        if st_s == "active" || raw_act.as_ref().map(|v| v.is_object()).unwrap_or(false) {
+                            let rk_s = pv.get::<String, _>("risk_tier");
+                            let tr_s = pv.get::<String, _>("origin_trust_tier");
+                            let cb_s = pv.get::<String, _>("created_by");
+                            let ca_s = iso(pv.get::<DateTime<Utc>, _>("created_at"));
+                            o["activation"] = memtrace_store::proc::normalize_procedure_activation(raw_act.as_ref(), &rk_s, &tr_s, &st_s, &cb_s, &ca_s);
                         }
                         map.get_mut("mt:procedure_version").unwrap().push(o);
                     }

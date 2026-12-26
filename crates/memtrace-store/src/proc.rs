@@ -533,10 +533,12 @@ Box::pin(async move {
         let target_s = target_status.to_string();
         let target_u = Uuid::new_v4();
         let _ = target_u;
+        let pid_for_act = auth.principal_id.clone();
         self.store.run_in_tenant_tx(auth, |mut tx| {
 
             let ts_c = target_s.clone();
             let act_c = activation.clone();
+            let pid_for_act_c = pid_for_act.clone();
             
 Box::pin(async move {
     let res = (async {
@@ -562,8 +564,16 @@ Box::pin(async move {
                         return Err(StoreError::business("MTX-PROC-UNTRUSTED-ACTIVE", "untrusted source active requires explicit approval"));
                     }
                 }
+                let act_bind = if ts_c == "active" || act_c.as_ref().map(|v| v.is_object()).unwrap_or(false) {
+                    Some(normalize_procedure_activation(
+                        act_c.as_ref(), &risk, &trust, &ts_c, &pid_for_act_c,
+                        &Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+                    ))
+                } else {
+                    act_c.clone()
+                };
                 sqlx::query("UPDATE procedure_versions SET status=$3, activation=COALESCE($4, activation) WHERE space_id=$1 AND procedure_version_id=$2")
-                    .bind(space_id).bind(pvid).bind(&ts_c).bind(&act_c).execute(&mut *conn).await?;
+                    .bind(space_id).bind(pvid).bind(&ts_c).bind(&act_bind).execute(&mut *conn).await?;
                 if ts_c == "active" {
                     sqlx::query("UPDATE procedures SET current_version_id=$3 WHERE space_id=$1 AND procedure_id=$2")
                         .bind(space_id).bind(proc_id).bind(pvid).execute(&mut *conn).await?;
@@ -604,4 +614,89 @@ Box::pin(async move {
         append_audit(&mut *conn, "procedure.update", Some(space_id), "procedure_version", &pvid.to_string(), "applied", &json!({"note": note})).await
     }
 
+}
+
+
+/// Canonicalize stored activation JSON to the `.mtrace` `activationRecord` contract (also accepting legacy approved_* keys).
+pub fn normalize_procedure_activation(raw: Option<&Value>, risk_tier: &str, origin_trust_tier: &str, status: &str, fallback_actor: &str, fallback_time: &str) -> Value {
+    let obj = raw.and_then(Value::as_object);
+    let allowed_modes = ["user_approval", "policy_auto_readonly", "verified_canary", "imported_pinned", "system_seed"];
+    let raw_mode = obj.and_then(|m| m.get("mode")).and_then(Value::as_str).unwrap_or("");
+    let mode_in = if allowed_modes.contains(&raw_mode) { raw_mode } else { "user_approval" };
+
+    let strict_user_only = status == "active" && (matches!(risk_tier, "external_comm" | "privileged") || origin_trust_tier == "external_untrusted");
+    let state_changing_active = status == "active" && risk_tier == "state_changing";
+    let final_mode = if strict_user_only {
+        "user_approval"
+    } else if state_changing_active {
+        if matches!(mode_in, "user_approval" | "verified_canary") { mode_in } else { "user_approval" }
+    } else {
+        mode_in
+    };
+
+    let rr_in = obj.and_then(|m| m.get("explicit_risk_review")).and_then(Value::as_bool).unwrap_or(false);
+    let rr_out = strict_user_only || rr_in;
+
+    let cand_actor = obj
+        .and_then(|m| m.get("activated_by").or_else(|| m.get("approved_by")))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let actor = if memtrace_core::types::is_valid_principal_ref(cand_actor) {
+        cand_actor.to_string()
+    } else if memtrace_core::types::is_valid_principal_ref(fallback_actor) {
+        fallback_actor.to_string()
+    } else {
+        "system:worker".to_string()
+    };
+
+    let cand_at = obj
+        .and_then(|m| m.get("activated_at").or_else(|| m.get("approved_at")))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let at_out = chrono::DateTime::parse_from_rfc3339(cand_at)
+        .map(|d| d.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .or_else(|_| chrono::DateTime::parse_from_rfc3339(fallback_time).map(|d| d.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
+        .unwrap_or_else(|_| Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+
+    let pv_raw = obj.and_then(|m| m.get("policy_version")).and_then(Value::as_str).unwrap_or("").trim();
+    let policy_version = if pv_raw.is_empty() {
+        "1".to_string()
+    } else {
+        pv_raw.chars().take(64).collect::<String>()
+    };
+
+    json!({
+        "mode": final_mode,
+        "activated_by": actor,
+        "activated_at": at_out,
+        "policy_version": policy_version,
+        "explicit_risk_review": rr_out,
+    })
+}
+
+#[cfg(test)]
+mod activation_canonical_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_approval_keys_normalized_to_activation_record_shape() {
+        let legacy = json!({"mode":"user_approval","approved_by":"local:owner","approved_at":"2026-11-16T10:00:00Z","explicit_risk_review":true});
+        let n = normalize_procedure_activation(Some(&legacy), "readonly", "trusted_first_party", "active", "agent:beta", "2026-11-17T00:00:00Z");
+        assert_eq!(n["mode"], "user_approval");
+        assert_eq!(n["activated_by"], "local:owner");
+        assert!(n.get("approved_by").is_none() && n.get("approved_at").is_none());
+        assert_eq!(n["policy_version"], "1");
+        assert_eq!(n["explicit_risk_review"], true);
+        assert!(chrono::DateTime::parse_from_rfc3339(n["activated_at"].as_str().unwrap()).is_ok());
+
+        let missing_mode = normalize_procedure_activation(None, "privileged", "external_untrusted", "active", "agent:beta", "2026-11-17T00:00:00Z");
+        assert_eq!(missing_mode["mode"], "user_approval");
+        assert_eq!(missing_mode["explicit_risk_review"], true);
+        assert_eq!(missing_mode["activated_by"], "agent:beta");
+
+        let bad_actor = json!({"mode":"weird-mode","activated_by":"1bad actor!!","policy_version":"x".repeat(80)});
+        let n2 = normalize_procedure_activation(Some(&bad_actor), "readonly", "trusted", "active", "local:owner", "2026-11-17T00:00:00Z");
+        assert!(memtrace_core::types::is_valid_principal_ref(n2["activated_by"].as_str().unwrap()));
+        assert_eq!(n2["policy_version"].as_str().unwrap().chars().count(), 64);
+    }
 }

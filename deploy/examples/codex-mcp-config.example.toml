@@ -1,0 +1,15 @@
+# Codex config.toml snippet for mounting a specific agent's memory via MountProfile URL (Streamable HTTP MCP).
+# Prefer env var for token so credentials are not stored in config or shown in command-line arguments:
+#   export MEMTRACE_BEARER_TOKEN="<token issued for principal agent:beta>"
+#   then merge the block below into ~/.codex/config.toml (or pass via -c overrides).
+
+[mcp_servers.memtrace]
+url = "http://127.0.0.1:8765/mcp/mounts/<MOUNT_PROFILE_ID>"
+bearer_token_env_var = "MEMTRACE_BEARER_TOKEN"
+
+# Alternative: local stdio proxy bridge (run from host binary or container bridge):
+# [mcp_servers.memtrace]
+# command = "memtrace"
+# args = ["mcp", "--stdio", "--proxy", "http://127.0.0.1:8765/mcp/mounts/<MOUNT_PROFILE_ID>"]
+# [mcp_servers.memtrace.env]
+# MEMTRACE_BEARER_TOKEN = "<BEARER_TOKEN>"

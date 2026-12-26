@@ -233,12 +233,16 @@ Box::pin(async move {
                 any_write = true;
             }
 
-            spec_spaces.push(json!({
+            let mut sp_entry = json!({
                 "space_id": sid,
                 "mode": mode_s,
                 "branch_id": effective_branch,
                 "priority": sref.get("priority").and_then(Value::as_i64).unwrap_or(0),
-            }));
+            });
+            if let Some(pc) = pinned_commit {
+                sp_entry["commit_id"] = json!(pc.to_string());
+            }
+            spec_spaces.push(sp_entry);
 
             // Create concrete mount handle bound to current principal.
             let mount_id = generate_opaque_handle("mh_");

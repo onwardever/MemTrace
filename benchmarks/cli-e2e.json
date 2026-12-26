@@ -3,7 +3,7 @@
     {
       "name": "keygen",
       "ok": true,
-      "detail": "key_id=sha256:3d3b672ff0dca..."
+      "detail": "key_id=sha256:d8e49281aaa32..."
     },
     {
       "name": "migrate+doctor",
@@ -13,17 +13,17 @@
     {
       "name": "space create/list",
       "ok": true,
-      "detail": "space_id=01a2abf8-55a..."
+      "detail": "space_id=01a2b146-1e1..."
     },
     {
       "name": "serve background HTTP healthz/readyz",
       "ok": true,
-      "detail": "http://127.0.0.1:53935"
+      "detail": "http://127.0.0.1:42223"
     },
     {
       "name": "token issue + REST Bearer scope",
       "ok": true,
-      "detail": "token_id=01a2abf8-580"
+      "detail": "token_id=01a2b146-207"
     },
     {
       "name": "mount create/list/revoke",
@@ -38,7 +38,7 @@
     {
       "name": "transfer import (signed + pinned key, MCP tool path)",
       "ok": true,
-      "detail": "target_space=01a2abf8-5a6..."
+      "detail": "target_space=01a2b146-22e..."
     },
     {
       "name": "mcp --stdio local subprocess JSONL roundtrip",

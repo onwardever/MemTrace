@@ -552,3 +552,186 @@ async fn jwt_rs256_authentication_scope_and_subject_sanitization() {
 
     let _ = reg;
 }
+
+
+#[tokio::test]
+async fn mcp_wire_content_text_exposes_full_context_recall_and_banner() {
+    let env = spawn_env(PG17_HOST).await;
+    let a = env.auth_for("agent:HostA", ScopeName::all());
+    let sp = env.engine().create_space(&a, "agent_experience", &json!({})).await.unwrap();
+    let sid = Uuid::parse_str(sp["space_id"].as_str().unwrap()).unwrap();
+
+    let tail_marker = "ORCHIDTAIL9Z7K";
+    let content = format!("星桥网关限流复盘记录：{} 最终采用的熔断阈值参数代号是 {}", "补充排查过程细节记录。".repeat(30), tail_marker);
+    env.call(&a, "memtrace_remember", json!({"kind": "episode", "space_id": sid, "content": content})).await;
+
+    env.grant(sid, "agent:HostB", &[ScopeName::Read]).await;
+    let b = env.auth_for("agent:HostB", ScopeName::all());
+    let mp = env.call(&b, "memtrace_mount", json!({
+        "action": "create", "name": "host-b-ro", "space_refs": [{"space_id": sid, "mode": "live_ro"}]
+    })).await;
+    let mp_id = mp["mount_profile_id"].as_str().unwrap().to_string();
+
+    let http = env.start_http().await;
+    let url = format!("{}/mcp/mounts/{mp_id}", http.base_url);
+    let b_tok = env.issue_token("agent:HostB", &[ScopeName::Read], false, None).await;
+    let client = reqwest::Client::new();
+
+    let (_, _, init_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"host-sim","version":"1"}}
+    }), "2025-11-25").await;
+    let instructions = init_v["result"]["instructions"].as_str().unwrap_or("");
+    assert!(instructions.contains("身份边界") && instructions.contains("非当前智能体亲历"), "instructions teach provenance boundary: {instructions}");
+
+    let (_, _, ctx_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memtrace_context","arguments":{"query":"星桥网关 熔断阈值", "token_budget": 8000}}
+    }), "2025-11-25").await;
+    let ctx_txt = ctx_v["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(ctx_v["result"]["isError"] == false || ctx_v["result"]["isError"].is_null(), "context tool not error: {ctx_v}");
+    assert!(ctx_txt.contains(tail_marker), "MCP content text contains full episode tail beyond 160 chars (not just pack summary): {ctx_txt}");
+    assert!(ctx_txt.contains("<episodes>") && ctx_txt.contains("经历来源") && ctx_txt.contains("非当前智能体亲历"), "context content text keeps rendered provenance banner: {ctx_txt}");
+    assert!(ctx_txt.contains("ContextPack ") && ctx_txt.contains("causal_token="), "context footer retains traceability: {ctx_txt}");
+
+    let (_, _, rec_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memtrace_recall","arguments":{"query":"星桥网关 熔断阈值", "top_k": 5}}
+    }), "2025-11-25").await;
+    let rec_txt = rec_v["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(rec_txt.contains(tail_marker) && rec_txt.contains("经历来源") && rec_txt.contains("非当前智能体亲历"), "recall content text carries full text and provenance banner: {rec_txt}");
+
+    let proxy_bin = env!("CARGO_BIN_EXE_memtrace");
+    let mut child = Command::new(proxy_bin)
+        .args(["mcp", "--stdio", "--proxy", &url, "--bearer", &b_tok])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("spawn proxy stdio child");
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+
+    proxy_rpc(&mut stdin, &mut stdout, json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"claude-proxy-check","version":"1"}}}), 1).await;
+    stdin.write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n").await.unwrap();
+    stdin.flush().await.unwrap();
+
+    let c_out = proxy_rpc(&mut stdin, &mut stdout, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memtrace_context","arguments":{"query":"星桥网关 熔断阈值","token_budget":8000}}}), 2).await;
+    let c_txt = c_out["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(c_txt.contains(tail_marker) && c_txt.contains("非当前智能体亲历"), "stdio --proxy content text delivers grounded context and banner: {c_out}");
+
+    let r_out = proxy_rpc(&mut stdin, &mut stdout, json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memtrace_recall","arguments":{"query":"星桥网关 熔断阈值","top_k":5}}}), 3).await;
+    let r_txt = r_out["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(r_txt.contains(tail_marker) && r_txt.contains("非当前智能体亲历"), "stdio --proxy recall content text delivers full item and banner: {r_out}");
+
+    child.kill().await.ok();
+}
+
+#[tokio::test]
+async fn jwks_url_force_refreshes_on_unknown_kid_and_keeps_hit_cache() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+    use axum::extract::State as AxumState;
+    use axum::routing::get;
+    use axum::{Json as AxumJson, Router};
+    use memtrace_server::authn::AuthManager;
+
+    async fn jwks_handler(AxumState(st): AxumState<Arc<(Mutex<Value>, AtomicUsize)>>) -> AxumJson<Value> {
+        st.1.fetch_add(1, Ordering::SeqCst);
+        let v = st.0.lock().unwrap().clone();
+        AxumJson(v)
+    }
+
+    let env = spawn_env(PG17_HOST).await;
+    let shared = Arc::new((Mutex::new(json!({"keys": []})), AtomicUsize::new(0)));
+    let app = Router::new().route("/certs", get(jwks_handler)).with_state(shared.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let join = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+
+    let vectors: Value = serde_json::from_str(include_str!("fixtures/jwt_vectors.json")).unwrap();
+    let expected_principal = memtrace_server::authn::sanitize_sub_to_principal("user| alice.123@example");
+    let mut cfg = env.state.cfg.clone();
+    cfg.jwt = Some(JwtAuthConfig {
+        issuer: Some(vectors["issuer"].as_str().unwrap().to_string()),
+        audience: Some(vectors["audience"].as_str().unwrap().to_string()),
+        jwks_json: None,
+        jwks_url: Some(format!("http://{addr}/certs")),
+        default_scopes: vec![],
+    });
+    cfg.local_bearer_token = None;
+    cfg.allow_loopback_anonymous = false;
+    let am = AuthManager::new(cfg, env.store.clone());
+
+    let tok_rw = vectors["jwt_rw"].as_str().unwrap();
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(axum::http::header::AUTHORIZATION, format!("Bearer {tok_rw}").parse().unwrap());
+
+    let r1 = am.authenticate_headers(&headers).await;
+    assert!(r1.is_err(), "empty JWKS must reject token");
+    assert_eq!(shared.1.load(Ordering::SeqCst), 2, "unknown kid must trigger exactly one forced JWKS refresh in addition to initial load");
+
+    *shared.0.lock().unwrap() = vectors["jwks_json"].clone();
+    let r2 = am.authenticate_headers(&headers).await;
+    match r2 {
+        Ok(auth) => assert_eq!(auth.principal_id, expected_principal),
+        Err(e) => panic!("after key rotation appearance token must verify via forced refresh: {}", e.message),
+    }
+    assert_eq!(shared.1.load(Ordering::SeqCst), 3, "second call refreshed JWKS once");
+
+    let r3 = am.authenticate_headers(&headers).await;
+    assert!(r3.is_ok(), "cached fresh JWKS still works");
+    assert_eq!(shared.1.load(Ordering::SeqCst), 3, "cache hit for known kid does not re-fetch JWKS");
+
+    join.abort();
+}
+
+
+#[tokio::test]
+async fn snapshot_mount_profile_url_pins_commit_watermark() {
+    let env = spawn_env(PG17_HOST).await;
+    let a = env.auth_for("agent:SnapOwner", ScopeName::all());
+    let sp = env.engine().create_space(&a, "agent_experience", &json!({})).await.unwrap();
+    let sid = Uuid::parse_str(sp["space_id"].as_str().unwrap()).unwrap();
+    env.call(&a, "memtrace_remember", json!({"kind":"episode","space_id":sid,"sync":"indexed","content":"SNAPBASE77 快照创建前的基础经验"})).await;
+
+    env.grant(sid, "agent:SnapViewer", &[ScopeName::Read]).await;
+    let b = env.auth_for("agent:SnapViewer", ScopeName::all());
+    let mp = env.call(&b, "memtrace_mount", json!({
+        "action": "create", "name": "snap-prof-pin", "identity_policy": "provenance_preserve",
+        "space_refs": [{"space_id": sid, "mode": "snapshot"}]
+    })).await;
+    let mp_id = mp["mount_profile_id"].as_str().unwrap().to_string();
+
+    env.call(&a, "memtrace_remember", json!({"kind":"episode","space_id":sid,"sync":"indexed","content":"SNAPLATER99 快照固定之后才写入的新记忆"})).await;
+
+    let http = env.start_http().await;
+    let url = format!("{}/mcp/mounts/{mp_id}", http.base_url);
+    let b_tok = env.issue_token("agent:SnapViewer", &[ScopeName::Read], false, None).await;
+    let client = reqwest::Client::new();
+
+    let (_, _, later_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memtrace_recall","arguments":{"query":"SNAPLATER99","top_k":10}}
+    }), "2025-11-25").await;
+    let later_txt = content_text_from_mcp(&later_v);
+    assert!(!later_txt.contains("SNAPLATER99"), "snapshot MountProfile must NOT see post-snapshot writes: {later_v}");
+
+    let (_, _, base_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memtrace_recall","arguments":{"query":"SNAPBASE77","top_k":10}}
+    }), "2025-11-25").await;
+    let base_txt = content_text_from_mcp(&base_v);
+    assert!(base_txt.contains("SNAPBASE77"), "snapshot MountProfile must still recall pre-snapshot memory: {base_v}");
+
+    let (_, _, ctx_later) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memtrace_context","arguments":{"query":"SNAPLATER99","token_budget":2000}}
+    }), "2025-11-25").await;
+    let ctx_txt = content_text_from_mcp(&ctx_later);
+    assert!(!ctx_txt.contains("SNAPLATER99"), "snapshot MountProfile memtrace_context must also pin watermark: {ctx_later}");
+}
+
+fn content_text_from_mcp(v: &Value) -> String {
+    v.pointer("/result/content")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|c| c.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default()
+}

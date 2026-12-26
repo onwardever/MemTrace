@@ -1,0 +1,160 @@
+{
+  "suite": "Batch C Dual-Agent MCP Mounting, Provenance, Evolution and Cross-Instance .mtrace Migration",
+  "started_at": "2026-12-26T07:02:40.525358+00:00",
+  "server1_url": "http://127.0.0.1:18780",
+  "server2_url": "http://127.0.0.1:18781",
+  "embedder": "local bge-m3 INT8 ONNX via OpenAI-compatible endpoint (server config)",
+  "sections": {
+    "agent_a_accumulation": {
+      "a_space_id": "01a2b128-a5ea-72c5-8149-4a6641545c02",
+      "b_own_space_id": "01a2b128-a5fc-7189-aefe-886bfa6a82c3",
+      "ep_t1_status": "committed",
+      "fact_t1_status": "committed",
+      "correct_status": "applied",
+      "sop_initial_status": "proposed",
+      "sop_approved_resolved": true,
+      "web_rumor_initial_status": "quarantined",
+      "proc_match_count_for_a": 1,
+      "feedback_recorded": [
+        "accepted",
+        "deduplicated"
+      ],
+      "consolidate_propose_status": "completed",
+      "noise_episodes_added": 40,
+      "total_episode_search_body_chars_in_a_space": 3013,
+      "recalled_episode_sample_count_for_dump": 44,
+      "naive_recalled_episode_dump_chars": 3030,
+      "b_own_identity_write_status": "committed"
+    },
+    "cross_agent_mount_and_security": {
+      "b_denied_before_grant": true,
+      "b_default_recall_no_leak": true,
+      "persona_transfer_without_consent_rejected": "POLICY_PERSONA_TRANSFER_CONSENT_REQUIRED: persona_transfer requires explicit authorization",
+      "gamma_without_grant_cannot_mount": "MTX-SPACE-FORBIDDEN: missing memory:read on space 01a2b128-a5ea-72c5-8149-4a6641545c02",
+      "live_ro_mount_profile_url": "http://127.0.0.1:18780/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+      "live_ro_mount_profile_id": "mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+      "live_ro_mount_handle": "mh_49e912d0efed7dd5f32eb6992f3fdad58f718a64b58a8ba0",
+      "mcp_config_from_server": {
+        "mcpServers": {
+          "memtrace-alpha-handover-live-ro": {
+            "type": "http",
+            "url": "http://127.0.0.1:18780/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0"
+          }
+        }
+      },
+      "mcp_tools_list_count": 12,
+      "prompts_list_names": [
+        "memtrace-memory-grounding",
+        "memtrace-skill-apply"
+      ],
+      "instructions_has_provenance_boundary": true,
+      "recall_content_has_body_and_alpha_banner": true,
+      "semantic_active_result_sample": "[{\"confidence\": 1.0, \"item_kind\": \"semantic\", \"modality\": \"actual\", \"polarity\": \"positive\", \"revision_id\": \"01a2b128-a78b-736e-8ee5-d08d05b96228\", \"score\": 0.034981, \"space_id\": \"01a2b128-a5ea-72c5-8149-4a6641545c02\", \"status\": \"active\", \"text\": \"2026-11-09 起灰度批次比例 canary_batch_ratio 为 30%（旧比例 15% 已失效）\", \"trust_tier\": \"owner_verified\", \"uri\": \"memtrace://spaces/01a2b128-a5ea-72c5-8149-4a6641545c02/revisions/01a2b128-a78b-736e-8ee5-d08d05b96228\", \"valid_interval\": {\"from\": \"2026-11-09T14:00:00.000000Z\", \"to\": null}}]",
+      "semantic_as_of_result_sample": "[{\"citations\": [{\"episode_id\": \"01a2b128-a71b-75e3-b568-05e944891210\", \"quote\": \"canary_batch_ratio 灰度批次比例在 2026-11-02 设定为 15%\", \"span_end\": 65, \"span_start\": 0}], \"confidence\": 0.9, \"experiencer_id\": \"agent:alpha\", \"item_kind\": \"semantic\", \"modality\": \"actual\", \"polarity\": \"positive\", \"revision_id\": \"01a2b128-a721-7302-a8a2-1776483783a8\", \"score\": 0.034647, \"space_id\": \"01a2b128-a5ea-72c5-8149-4a6641545c02\", \"status\": \"active\", \"text\": \"[经历来源: agent:alpha;非当前智能体亲历] canary_batch_ratio 灰度批次比例在 2026-11-02 设定为 15%\", \"trust_tier\": \"authoritative_system\", \"uri\": \"memtrace://spaces/01a2b128-a5ea-72c5-8149-4a6641545c02/revisions/01a2b128-a721-7302-a8a2-1776483783a8\", \"valid_interval\": {\"from\": \"2026-11-02T09:00:00.000000Z\", \"to\": null}}]",
+      "semantic_active_has_30": true,
+      "semantic_as_of_has_15": true,
+      "procedure_match_has_active_sop_and_no_quarantine": true,
+      "context_pack_content_chars": 2163,
+      "context_pack_used_tokens": 1107,
+      "context_pack_budget_tokens": 1200,
+      "context_pack_partial": true,
+      "context_pack_item_counts_by_section": {
+        "procedures": 1,
+        "facts": 1,
+        "episodes": 10
+      },
+      "context_pack_contains_quarantined_rumor": false,
+      "live_ro_sees_later_evolution_1_4_3_rc2": true,
+      "snapshot_mount_sees_later_evolution_1_4_3_rc2": false,
+      "snapshot_mount_profile_url": "http://127.0.0.1:18780/mcp/mounts/mprof_5aa7d372614646970508c12e4793d24c2c9f5781e7bc5605",
+      "read_only_and_outside_writes_all_rejected": true,
+      "forbidden_writes_committed_db_rows": 0,
+      "cross_principal_mount_id_hijack_rejected": "MTX-MOUNT-REVOKED: mount not found, expired, revoked or belongs to another principal",
+      "revoked_mount_profile_blocks_calls": true,
+      "fork_private_write_committed_and_isolated_from_a_main": true,
+      "mount_urls_kept_live_for_claude": {
+        "primary_live_ro": "http://127.0.0.1:18780/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+        "snapshot": "http://127.0.0.1:18780/mcp/mounts/mprof_5aa7d372614646970508c12e4793d24c2c9f5781e7bc5605"
+      }
+    },
+    "stdio_proxy": {
+      "proxy_target_url": "http://mt-c-server:8765/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+      "tools_count": 12,
+      "context_content_chars": 2177,
+      "context_has_body_and_banner": true,
+      "recall_has_evolved_memory_and_banner": true
+    },
+    "mtrace_cross_instance_migration": {
+      "source_space_id_on_server1": "01a2b128-a5ea-72c5-8149-4a6641545c02",
+      "package_id": "01a2b128-b997-74dc-b7bb-f937f1d53001",
+      "package_sha256": "sha256:d0a4d7e5dc84e370add77a891f0bb8a71675d7949e3cc2c98d39dcbdc0c266ab",
+      "downloaded_bytes": 285696,
+      "authenticated_download_sha256_verified": true,
+      "local_mtrace_artifact_host_path": "C:\\Users\\24066\\AppData\\Local\\Temp\\mt-c\\shared\\01a2b128-b997-74dc-b7bb-f937f1d53001.mtrace",
+      "direct_download_url_in_import_plan": {
+        "upload_url_tested": "http://host.docker.internal:18780/v1/exports/01a2b128-b997-74dc-b7bb-f937f1d53001.mtrace",
+        "succeeded": false,
+        "result_or_error_excerpt": "MTX-TRANSFER-DOWNLOAD: download HTTP 401 Unauthorized",
+        "note": "Local file backend download_url points to Bearer-protected /v1/exports/...; TransferService internal downloader intentionally does not forward caller raw token (AuthContext holds no raw token). Cross-instance file transfer works via authenticated client download + file:// path or pre-signed object-storage URL."
+      },
+      "server2_target_space_id": "01a2b128-bad7-7751-b2fa-da4f990f170d",
+      "server2_separate_database": "mt_host_c_migrated",
+      "import_status": "completed",
+      "import_report": {
+        "conflict_skips": 0,
+        "import_commit_id": "01a2b128-bbee-7520-961c-878f72263d4a",
+        "published_assertion_events": 1,
+        "revert_commit_id": "01a2b128-bbee-7520-961c-878f72263d4a",
+        "revert_via": {
+          "action": "revert",
+          "commit_id": "01a2b128-bbee-7520-961c-878f72263d4a"
+        },
+        "skills_imported_status": "candidate",
+        "space_seq": 2,
+        "target_branch_id": "01a2b128-bad7-7751-b2fa-da5011f2fba2",
+        "target_commit_id": "01a2b128-bbee-7520-961c-878f72263d4a",
+        "target_space_id": "01a2b128-bad7-7751-b2fa-da4f990f170d",
+        "vector_restore": {
+          "llm_extract_calls": 0,
+          "mode": "reuse_vectors",
+          "reembed_items": 0
+        }
+      },
+      "imported_by_principal": "agent:beta (B's token on Server 2)",
+      "server2_recall_has_episode_and_evolved_memory": true,
+      "imported_procedure_statuses": [
+        "candidate",
+        "candidate"
+      ],
+      "cross_instance_procedures_default_to_candidate_not_auto_active": true,
+      "active_procedural_recall_excludes_imported_candidates": true,
+      "server2_mount_profile_url": "http://127.0.0.1:18781/mcp/mounts/mprof_efa2733110eb48bf298b4d68a015684a40f4bfd06fb65f2e",
+      "server2_mount_profile_kept_live_for_claude": "http://127.0.0.1:18781/mcp/mounts/mprof_efa2733110eb48bf298b4d68a015684a40f4bfd06fb65f2e",
+      "migrated_mount_provenance_banner_preserved": true,
+      "untrusted_signer_key2_rejected": "POLICY_SIGNER_NOT_TRUSTED: signer key_id is not in caller pinned trust keys",
+      "tampered_package_rejected": "{\"code\": -32602, \"message\": \"SHA-256 mismatch for 'records/assertions_revisions.jsonl'\", \"data\": {\"code\": \"MTX-INVALID-PARAMS\"}}"
+    }
+  },
+  "claude_fixture": {
+    "a_space_id": "01a2b128-a5ea-72c5-8149-4a6641545c02",
+    "b_space_id": "01a2b128-a5fc-7189-aefe-886bfa6a82c3",
+    "b_live_ro_mount_profile_url": "http://127.0.0.1:18780/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+    "b_snapshot_mount_profile_url": "http://127.0.0.1:18780/mcp/mounts/mprof_5aa7d372614646970508c12e4793d24c2c9f5781e7bc5605",
+    "mcp_config_template": {
+      "mcpServers": {
+        "memtrace-alpha-handover-live-ro": {
+          "type": "http",
+          "url": "http://127.0.0.1:18780/mcp/mounts/mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0"
+        }
+      }
+    },
+    "b_token": "mt-beta-static-token-9876543210fedcba",
+    "a_token": "mt-alpha-static-token-abcdef0123456789",
+    "server2_migrated_mount_profile_url": "http://127.0.0.1:18781/mcp/mounts/mprof_efa2733110eb48bf298b4d68a015684a40f4bfd06fb65f2e",
+    "server1_internal_base": "http://mt-c-server:8765",
+    "primary_mprof_id": "mprof_1152d92edf4ff279dc33a14a7830324b3acb299c080ac9d0",
+    "token_b_for_claude": "mt-beta-static-token-9876543210fedcba"
+  },
+  "overall_completed": true,
+  "elapsed_seconds": 7.32
+}

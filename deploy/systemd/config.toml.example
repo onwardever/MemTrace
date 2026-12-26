@@ -15,7 +15,7 @@ job_lease_seconds = 180
 # Optional OpenAI-compatible embedding / LLM providers (dim must be 1024 to fit embeddings_mp_default vector(1024)):
 # embedding_base_url = "http://127.0.0.1:18771/v1"
 # embedding_model = "bge-m3"
-# embedding_profile_id = "emb-bge-m3"
+# embedding_profile_id = "emb-bge-m3"  # normalized internally to snake_case model_profile_id ("emb_bge_m3") to satisfy .mtrace manifest schema
 # llm_base_url = "http://127.0.0.1:18772/v1"
 # llm_model = "qwen2.5-3b-local"
 # Note: data_residency_local_only=true still permits loopback (127.0.0.1 / localhost / ::1) embedding & LLM endpoints;

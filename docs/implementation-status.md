@@ -43,7 +43,7 @@ Rust workspace（`Cargo.toml`，edition 2021，Apache-2.0，`rmcp = 3.17.0` 精�
 
 镜像 `memtrace/pg:17`（PG **17.10**）与 `memtrace/pg:18`（PG **18.7**）均由 `deploy/docker/Dockerfile.postgres` 从源码编译 `pgvector 1.0.0` 与 `pg_textsearch 1.7.0`（启用 `pgcrypto`、`btree_gist`，预加载 `pg_textsearch,pg_stat_statements`）。
 
-在 Batch A（`parquet 57.3.3` 与部分 HNSW 在线护栏）基础上叠加 Batch B 外部模型 provider、LLM 抽取容错与 `channels` 召回消融改动后，顺序执行 `cargo test --workspace --no-fail-fast -- --test-threads=4`、`cargo clippy --workspace --all-targets -- -D warnings`（0 warnings）与 `cargo build --release --workspace`：全量测试 **50 passed / 0 failed**。Batch B 还修复了一个跨库集群级并发缺陷：`0001` 迁移 SQL 内含 `CREATE ROLE`，而 PG advisory lock 的锁标签包含 `dbid`（数据库 OID），原先在不同业务库连接上取的 `pg_advisory_xact_lock` 互不排除，且 `CREATE ROLE` 事务提交前对其他会话不可见——全新集群并发建库迁移曾偶发 `pg_authid_rolname_index` `23505`（本轮在重建的全新 PG 容器上实测复现）；现改为在共享维护库 `postgres` 的独立专用连接上取会话级 `pg_advisory_lock(1295986767)`，先在自动提交中预建角色再跑迁移，并加 `23505` 等冲突有界重试与连接关闭兜底释放。在全新 PG 集群（初始角色数 0）实测 **12 个并发进程同时 `memtrace migrate` 到 12 个新库全部成功（12/12，终态恰好 2 个角色）**。
+在 Batch A（`parquet 57.3.3` 与部分 HNSW 在线护栏）基础上叠加 Batch B 外部模型 provider、LLM 抽取容错与 `channels` 召回消融改动后，顺序执行 `cargo test --workspace --no-fail-fast -- --test-threads=4`、`cargo clippy --workspace --all-targets -- -D warnings`（0 warnings）与 `cargo build --release --workspace`：Batch B 冻结版本全量测试 **50 passed / 0 failed**；随后 **Batch C** 新增 8 项单测/集成测试并修复 6 个 `.rs` 缺陷后重跑同一验证链，当前全量测试为 **58 passed / 0 failed**（core 18 + store 单元 2 + server 38 其中 lib 单测 2 与集成 36），`BUILD_RC=0`、`CLIPPY_RC=0`、`TEST_RC=0`、`DENY_RC=0`（cargo-deny 四项全过），`validate-deployments.py` 全过（含 Batch C 静态标记断言），且 `find crates -name "*.rs" -newer target/release/memtrace` 为空证明测试/二进制与最终源码一致。Batch B 还修复了一个跨库集群级并发缺陷：`0001` 迁移 SQL 内含 `CREATE ROLE`，而 PG advisory lock 的锁标签包含 `dbid`（数据库 OID），原先在不同业务库连接上取的 `pg_advisory_xact_lock` 互不排除，且 `CREATE ROLE` 事务提交前对其他会话不可见——全新集群并发建库迁移曾偶发 `pg_authid_rolname_index` `23505`（本轮在重建的全新 PG 容器上实测复现）；现改为在共享维护库 `postgres` 的独立专用连接上取会话级 `pg_advisory_lock(1295986767)`，先在自动提交中预建角色再跑迁移，并加 `23505` 等冲突有界重试与连接关闭兜底释放。在全新 PG 集群（初始角色数 0）实测 **12 个并发进程同时 `memtrace migrate` 到 12 个新库全部成功（12/12，终态恰好 2 个角色）**。
 
 - `memtrace-core`（18 项）：`conformance.rs` 8 项（JCS 6 组向量、Ed25519、`.mtrace`/MCP Schema 与 `MT-*` 领域正负例、显式时间锚点门控同侪接替）、`properties.rs` 6 项 `proptest` 参考模型属性测试、`unit_rules.rs` 4 项。
 - `memtrace-server`（32 项，8 个测试文件，动态 `CREATE DATABASE` 全新库）：
@@ -181,6 +181,22 @@ Batch B 采用**全本地免费模型**（用户明确选择）：本地 OpenAI 
 
 **完整的模型配置、指标口径、防作弊约定、全部实测数据表、原始 JSON 文件映射与边界声明见 [`docs/benchmarks-batch-b.md`](benchmarks-batch-b.md)**（避免多处手工同步数字造成不一致）。
 
+### 2.15 Batch C：真实宿主接入、双智能体记忆挂载/迁移实战与 OAuth Keycloak 联调
+
+Batch C 按用户确认优先尝试 Claude Code 隔离配置（`--mcp-config`）跑真实模型、并用独立临时 Keycloak 容器测 OAuth。实测发现本机 Claude Code（`2.1.195`）与 Codex **均未登录**（`claude auth status` `loggedIn=false`、Codex `Not logged in`），一次试跑返回 `Not logged in`（0 token 消耗），因此未擅自触发交互登录、未产生外部模型调用：`benchmarks/claude-host-batch-c.json` 如实记录阻塞状态与登录后一键复跑步骤（`scripts/claude_host_batch_c.py` 已内置 `--strict-mcp-config`、`--setting-sources ""`、`--no-session-persistence`、`--tools ""`、`--permission-mode dontAsk` 等隔离参数）。
+
+在模型行为侧，本批用**本地免费 Qwen2.5-3B GGUF** 驱动真实 LLM 工具调用循环（工具 schema 取自真实 MCP `tools/list`，调用走真实 MCP `tools/call` 包括 Streamable HTTP MountProfile URL 与持久化 stdio `--proxy` 子进程），跑通 Agent A 写入与 Agent B 在 `no_memory` / HTTP 挂载 / stdio 挂载 / 原始全量塞入 / 跨实例迁移挂载等条件下的独立问题对照（`benchmarks/local-llm-dual-agent-host.json` 与补充引导/缩放实验 `local-llm-host-supplement.json`）。确定性协议与迁移层 E2E 全部 `rc=0`（`benchmarks/host-dual-agent-local.json`、`benchmarks/oauth-keycloak-local.json`）。
+
+本批由真实挂载与迁移链路抓出并修复 **6 个 `.rs` 缺陷**（详见 [`docs/host-mount-batch-c.md`](host-mount-batch-c.md)）：
+1. **MCP `content` 正文缺失**：`memtrace_context` 发给宿主的文本只有 `ContextPack <uuid>` 计数摘要而丢掉渲染好的 `val["text"]` 正文（模型读不到记忆）；`memtrace_recall` 只截前 5×160 字符。现 `content` 输出完整正文（含溯源横幅）与尾部溯源元数据，并给 MCP `instructions` 补入身份边界规范。
+2. **UTF-8 字节切片 panic 隐患**：`summarize_output` 兜底 `&raw[..4096]` 改为 `.chars()` 安全截断。
+3. **`snapshot` MountProfile URL 快照漂移**：`mount.rs` 未把 `pinned_commit` 存入 `spec.spaces`，`recall.rs` 也只对 `mount_id` 做 pin。现持久化 `commit_id` 并在 `recall_candidates` 按 `(space_id, branch_id)` 应用 pinned commit 水位，`recall`/`context` 均生效。
+4. **JWKS 轮换锁死与拉取无超时**：缓存未命中 `kid` 时强制刷新一次 JWKS（`jwks_url` 配置时），正常命中复用缓存；JWKS client 加 5s/10s 超时。
+5. **OpenAI Embedding 导出的 `.mtrace` 违反 manifest Schema**：`model_profile_id`（连字符，默认 `emb-...` 亦含连字符）违反 `^[a-z][a-z0-9_]{1,63}$`、`model_revision_digest`（如模型名 `bge-m3` 仅 6 字符）短于 8 字符。现 `OpenAiEmbeddingProvider` 入口统一规范化（DB 与 manifest 同一 profile id、写入与召回一致；短/超长 revision 派生稳定 `sha256:` 摘要），跨实例导入实测命中 `reuse_vectors`（重嵌 0、LLM 调用 0）。
+6. **审批晋升规则导出的 `.mtrace` `activation` 违反 `activationRecord` Schema**：审批写入 `approved_by`/`approved_at` 且缺 `policy_version`，导出透传后被导入 Schema 拒绝。新增共用 `normalize_procedure_activation` 在 `set_procedure_status` 写库前与 `bundle.rs` 导出时统一规范化为 `activated_by`/`activated_at`/`policy_version` 并满足风险条件约束。
+
+另实测确认并文档化：跨实例导入的程序技能默认落为 **`candidate`**（不进入 active 召回、防外部包盲激活技能），需目标侧重新审批，而 Episode/语义事实立即可挂载检索；本地文件后端 `download_url` 指向需 Bearer 的接口，内部下载器不持有调用方原始 token，故直接传给 `import_plan` 会实测 `401`（应客户端带 Bearer 下载后走本地 `file://`/CLI 导入或预签名对象存储 URL）；Keycloak 25 的 `sub` 来自内建 `basic` scope（自建 realm 切勿覆盖 `clientScopes` 默认值），`memory:*` 须放 `optionalClientScopes` 才能被 `scope` 请求参数收窄下授权，授权分享还需 `memory:grant` scope。
+
 ## 3. 关键架构不变量的落地方式
 
 - **单一规范事务真源**：向量、BM25 文档、双时态断言修订、分支事件、Episode、程序性版本、ACL/grants、审计、`idempotency_keys` 与 `jobs` 均在同一 PostgreSQL 事务提交；LLM 抽取在事务外生成提案 JSON，由 Rust 参数化命令写入，绝不执行 LLM 生成的 SQL/Shell。
@@ -199,7 +215,7 @@ Batch B 采用**全本地免费模型**（用户明确选择）：本地 OpenAI 
 2. **物理 3 AZ 同步复制下的 AZ 级断电/断网故障切换**：Patroni 三节点（3 etcd + HAProxy）已在本机 Docker 实起并完成硬杀主切换（RTO 22.479s、RPO=0，见 §2.12）；但 Patroni 与 CNPG 验证均基于**单台 Docker 宿主机**，**未在物理多 AZ 云集群 apply 5 集群×3 副本拓扑、未做跨 AZ 断电断网与 etcd DCS 网络分区演练**。因此“物理多 AZ 已确认写 RPO≈0 且自动写恢复 RTO < 60s”仍需在目标云/机房实测。
 3. **跨地域异步 DR 与 `region_epoch` 切换演练、生产级大卷 PITR 计时**：本地 MinIO 小数据集 PITR 已实测 RTO 8.295s 且恢复后 doctor 17/17（见 §2.13）；**跨地域异步复制/备份复制、网络分区下的 `region_epoch` 切换与 DR RPO 未演练**，TB 级大卷在生产对象存储带宽下的 PITR RTO 也未标定。
 4. **24h 同步复制 soak 压测与在线迁移 `<5s` 写暂停 SLO**：未执行 24 小时连续压测；分片 `state` 围栏与 `write_epoch` 切换已通过集成测试，迁移写暂停时长未在大数据量下标定。部分 HNSW 索引在线构建（逐分区 `CREATE INDEX CONCURRENTLY` + `ATTACH PARTITION` + 配额/孤儿回收）已实现并在 4.3k–6k 向量空间测试通过（含并发写不阻塞断言）；但在百万级行大分区上的构建窗口时长与 `max_partial_hnsw_indexes`（默认 256）对应的磁盘/规划器容量预算未在目标生产规模标定。
-5. **真实第三方 Agent 宿主 OAuth 登录联调**：未在 Claude Code / Codex / Kimi Code / Cursor 等真实宿主客户端里走完整 OAuth 授权码 + PKCE 登录 + PRM 发现 + MountProfile URL 挂载流程。本地已测 JWT RS256 验签与 scope/`sub` 校验、401 `WWW-Authenticate` + RFC 9728 PRM、MountProfile URL scope 收窄。MemTrace 是 OAuth 2.1 Resource Server，**不自建完整 OAuth Authorization Server 登录/授权端点**，生产需对接外部 IdP。
+5. **真实第三方 Agent 宿主推理会话与客户端内置 OAuth 登录跳转**：外部 IdP 侧完整链路已在独立临时 Keycloak 25 容器实测通过（OAuth 2.1 授权码 + S256 PKCE 登录、错误 verifier 拒绝、RS256 JWT 在线 JWKS 验签与 `iss`/`aud` 校验、`scope` 下授权门控、RFC 9728 PRM、两个 OAuth 用户跨主体挂载、stdio `--proxy` 带 OAuth JWT、撤销即时生效，见 `benchmarks/oauth-keycloak-local.json`）；本地真实 Qwen2.5-3B 已作为 LLM 循环走通双智能体 MCP 挂载/迁移实战。未做项：Claude Code / Codex 客户端内置 `mcp login` 浏览器跳转与动态客户端注册（DCR）联调；且本机 Claude Code 与 Codex 当前均未登录（`loggedIn=false`），因此**未执行 Claude/GPT 模型的宿主推理会话**（`benchmarks/claude-host-batch-c.json` 如实记录）。MemTrace 是 OAuth 2.1 Resource Server，**不自建完整 OAuth Authorization Server 登录/授权端点**，生产对接外部 IdP。
 6. **第三方渗透测试与自适应记忆投毒红队**：代码有来源信任分层、不可信隔离、技能封闭 AST 与工具绑定、权限与审计，但未做独立红队或渗透审计。
 7. **外部托管商业 Embedding/LLM API、cross-encoder 重排与公开榜单官方口径**：默认离线 `LocalFeatureHashEmbedder` 与离线 LLM 提案器保证零外部依赖可复现。Batch B 已补测**本地 ONNX `bge-m3` INT8 嵌入 + 本地 `Qwen2.5-3B` GGUF LLM** 的抽取/检索/程序门控/QA 消融、真实 `bge-m3` 分布 HNSW 参数校准，以及 **LongMemEval `s_cleaned` 50 条分层子集**（`longmemeval-local.json`；早期 `eval-local.json` 仅为 8 查询自包含冒烟，详见 [`docs/benchmarks-batch-b.md`](benchmarks-batch-b.md)）。**仍未验证**：OpenAI 等外部托管付费 API 的在线吞吐与效果对照、生产 cross-encoder 重排模型、LongMemEval 全量 500 题与官方 GPT-4o judge 榜单分数、BEAM 基准。
 8. **gRPC 外部 API 与 S3/MinIO 外部对象存储后端**：当前对外接口为 MCP（stdio + Streamable HTTP）与 REST；Blob 为本地卷内容寻址存储 + OCI Registry HTTP push/pull。**gRPC 服务端未实现**；`.mtrace` 对象存储网关未实现。

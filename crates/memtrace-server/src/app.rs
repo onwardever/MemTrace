@@ -40,7 +40,7 @@ pub fn openai_profile_id_for_model(model: &str) -> String {
     if slug.len() > 48 {
         slug = slug[slug.len() - 48..].to_string();
     }
-    format!("emb-{}", slug.trim_matches('-'))
+    memtrace_store::embed::normalize_model_profile_id(&format!("emb_{}", slug.trim_matches('-').replace('-', "_")))
 }
 
 pub fn transfer_config_for(cfg: &MemTraceConfig) -> TransferConfig {

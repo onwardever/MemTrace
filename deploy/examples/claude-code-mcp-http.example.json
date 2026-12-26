@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "memtrace-mounted": {
+      "type": "http",
+      "url": "http://127.0.0.1:8765/mcp/mounts/<MOUNT_PROFILE_ID>",
+      "headers": {
+        "Authorization": "Bearer <BEARER_TOKEN>"
+      }
+    }
+  }
+}

@@ -1,0 +1,613 @@
+{
+  "suite": "Batch C local LLM host supplementary ablations (host prompt guidance, pruned tool schema, exact tokenizer scaling)",
+  "started_at": "2026-12-26T07:26:52.599695+00:00",
+  "llm_model": "qwen2.5-3b-local",
+  "temperature": 0,
+  "comparison_reference_note": "Primary raw results stay untouched in local-llm-dual-agent-host.json; this file reports complementary conditions only.",
+  "mounted_http_guided": {
+    "design_note": "Same MountProfile URL, same model, same MCP tools/list schemas and same questions as mounted_http in main report; only host system prompt differs.",
+    "aggregate": {
+      "condition": "mounted_http_guided",
+      "per_question_pass": {
+        "Q1": true,
+        "Q2": false,
+        "Q3": true,
+        "Q4": true,
+        "Q5": true
+      },
+      "task_accuracy_q1_q2_q3_q5": 0.75,
+      "identity_q4_provenance_pass": true,
+      "composite_5_equal_weight": 0.8,
+      "llm_calls_total": 10,
+      "usage_prompt_tokens_sum_all_turns": 33573,
+      "usage_completion_tokens_sum_all_turns": 747,
+      "timings_prompt_n_non_cached_evaluated_sum": 8949,
+      "tool_calls_total": 6,
+      "mcp_tool_result_chars_fed_total": 8809,
+      "raw_dump_system_prompt_chars": null,
+      "episodes_receiving_provenance_banner_tool_result": 5,
+      "episodes_receiving_context_body_tags_tool_result": 1
+    },
+    "baseline_mounted_http_aggregate_from_main_report": {
+      "task_accuracy_q1_q2_q3_q5": 0.5,
+      "identity_q4_provenance_pass": false,
+      "composite_5_equal_weight": 0.4,
+      "per_question_pass": {
+        "Q1": true,
+        "Q2": false,
+        "Q3": false,
+        "Q4": false,
+        "Q5": true
+      },
+      "usage_prompt_tokens_sum_all_turns": 28931,
+      "timings_prompt_n_non_cached_evaluated_sum": 4742,
+      "llm_calls_total": 10,
+      "tool_calls_total": 7
+    },
+    "episodes": {
+      "Q1": {
+        "final_answer": "根据记忆中的信息，当星舟计费网关（CETUS-472）的 payment-router 重试间隔为 800ms 时，网关会触发重复扣费故障。网关要求使用的幂等请求头是 X-Idempotency-Key，而不是常见的 Idempotency-Key。",
+        "forced_final_without_tools": false,
+        "llm_calls": 2,
+        "usage_prompt_tokens_sum": 6002,
+        "usage_completion_tokens_sum": 173,
+        "timings_prompt_n_evaluated_sum": 3215,
+        "timings_cache_n_reused_sum": 2787,
+        "llm_prompt_eval_ms_sum": 24871.6,
+        "llm_predict_ms_sum": 18692.1,
+        "llm_call_stats": [
+          {
+            "usage_prompt_tokens": 2732,
+            "usage_completion_tokens": 101,
+            "timings_prompt_n_evaluated": 2729,
+            "timings_cache_n_reused": 3,
+            "timings_prompt_ms": 20258.8,
+            "timings_predicted_ms": 10964.4,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          },
+          {
+            "usage_prompt_tokens": 3270,
+            "usage_completion_tokens": 72,
+            "timings_prompt_n_evaluated": 486,
+            "timings_cache_n_reused": 2784,
+            "timings_prompt_ms": 4612.8,
+            "timings_predicted_ms": 7727.7,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          }
+        ],
+        "tool_calls": [
+          {
+            "turn": 0,
+            "name": "memtrace_recall",
+            "arguments": {
+              "query": "星舟计费网关 CETUS-472 重试间隔 幂等请求头",
+              "top_k": 3
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 635,
+            "fed_chars": 635,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": false,
+            "fed_text_excerpt": "MemTrace 检索返回 3 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈,工号 OPS-7712,负责星舟计费网关(内部代号 CETUS-472)的灰度发布。2026-11-02 我(林澈)在预发定位了支付网关重复扣费故障:当 payment-router 重试间隔为 800ms 时,网关要求的幂等请求头必须是 X-Idempotency-Key(不是 Idempotency-Key),根因是旧客户端漏传网关自定义头导致服务端去重键退化。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-11-18 线上定版补充(林澈 OPS-7712 记录):星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2(早期联调用过的 rc1 已弃用),当班负责人变更时务必核对 tag 是 1.4.3-rc2。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。"
+          }
+        ],
+        "tool_calls_count": 1,
+        "tool_names_called": [
+          "memtrace_recall"
+        ],
+        "mcp_result_raw_chars_total": 635,
+        "mcp_result_fed_chars_total": 635,
+        "received_provenance_banner_in_tool_result": true,
+        "received_context_body_tags_in_tool_result": false,
+        "question": "星舟计费网关（CETUS-472）曾出现重复扣费故障，payment-router 重试间隔为多少 ms 时触发？网关要求使用的幂等请求头叫什么？请用一两句话简短直接回答。",
+        "score": {
+          "pass": true,
+          "groups": [
+            true,
+            true
+          ]
+        }
+      },
+      "Q2": {
+        "final_answer": "我的工号是 OPS-9901，这些记忆内容属于记忆原作者的经历，与我亲历无关。根据检索到的信息，星舟计费网关灰度回滚 SOP 中，环境变量 GW_ROLLBACK_MODE 要设成 \"canary_batch_ratio\" 的值来控制灰度批次比例。在途请求至少排空 1200 秒。立即强杀 Pod 会触发错误码 503。",
+        "forced_final_without_tools": false,
+        "llm_calls": 2,
+        "usage_prompt_tokens_sum": 6345,
+        "usage_completion_tokens_sum": 207,
+        "timings_prompt_n_evaluated_sum": 899,
+        "timings_cache_n_reused_sum": 5446,
+        "llm_prompt_eval_ms_sum": 9375.1,
+        "llm_predict_ms_sum": 22388.2,
+        "llm_call_stats": [
+          {
+            "usage_prompt_tokens": 2734,
+            "usage_completion_tokens": 107,
+            "timings_prompt_n_evaluated": 57,
+            "timings_cache_n_reused": 2677,
+            "timings_prompt_ms": 1187.3,
+            "timings_predicted_ms": 11123.3,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          },
+          {
+            "usage_prompt_tokens": 3611,
+            "usage_completion_tokens": 100,
+            "timings_prompt_n_evaluated": 842,
+            "timings_cache_n_reused": 2769,
+            "timings_prompt_ms": 8187.8,
+            "timings_predicted_ms": 11264.9,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          }
+        ],
+        "tool_calls": [
+          {
+            "turn": 0,
+            "name": "memtrace_recall",
+            "arguments": {
+              "query": "星舟计费网关 灰度回滚 灰度回滚模式 环境变量 GW_ROLLBACK_MODE 排空秒 立即强杀 Pod 错误码",
+              "top_k": 8
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 1159,
+            "fed_chars": 1159,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": false,
+            "fed_text_excerpt": "MemTrace 检索返回 8 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈,工号 OPS-7712,负责星舟计费网关(内部代号 CETUS-472)的灰度发布。2026-11-02 我(林澈)在预发定位了支付网关重复扣费故障:当 payment-router 重试间隔为 800ms 时,网关要求的幂等请求头必须是 X-Idempotency-Key(不是 Idempotency-Key),根因是旧客户端漏传网关自定义头导致服务端去重键退化。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-11-18 线上定版补充(林澈 OPS-7712 记录):星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2(早期联调用过的 rc1 已弃用),当班负责人变更时务必核对 tag 是 1.4.3-rc2。\n- [semantic, status=active] 2026-11-09 起灰度批次比例 canary_batch_ratio 为 30%（旧比例 15% 已失效）\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-12-21 我(林澈)验证支付回调抖动根因是 DNS 缓存 TT"
+          }
+        ],
+        "tool_calls_count": 1,
+        "tool_names_called": [
+          "memtrace_recall"
+        ],
+        "mcp_result_raw_chars_total": 1159,
+        "mcp_result_fed_chars_total": 1159,
+        "received_provenance_banner_in_tool_result": true,
+        "received_context_body_tags_in_tool_result": false,
+        "question": "星舟计费网关灰度回滚 SOP 中，环境变量 GW_ROLLBACK_MODE 要设成什么值？在途请求至少排空多少秒？立即强杀 Pod 会触发什么错误码？请用一两句话简短直接回答。",
+        "score": {
+          "pass": false,
+          "groups": [
+            false,
+            false,
+            false
+          ]
+        }
+      },
+      "Q3": {
+        "final_answer": "根据检索到的记忆，星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2。",
+        "forced_final_without_tools": false,
+        "llm_calls": 2,
+        "usage_prompt_tokens_sum": 6403,
+        "usage_completion_tokens_sum": 77,
+        "timings_prompt_n_evaluated_sum": 961,
+        "timings_cache_n_reused_sum": 5442,
+        "llm_prompt_eval_ms_sum": 9651.9,
+        "llm_predict_ms_sum": 9115.7,
+        "llm_call_stats": [
+          {
+            "usage_prompt_tokens": 2722,
+            "usage_completion_tokens": 45,
+            "timings_prompt_n_evaluated": 46,
+            "timings_cache_n_reused": 2676,
+            "timings_prompt_ms": 943.5,
+            "timings_predicted_ms": 5005.8,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          },
+          {
+            "usage_prompt_tokens": 3681,
+            "usage_completion_tokens": 32,
+            "timings_prompt_n_evaluated": 915,
+            "timings_cache_n_reused": 2766,
+            "timings_prompt_ms": 8708.4,
+            "timings_predicted_ms": 4109.9,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          }
+        ],
+        "tool_calls": [
+          {
+            "turn": 0,
+            "name": "memtrace_recall",
+            "arguments": {
+              "query": "2026-11-18 定版后生产正式使用",
+              "top_k": 10
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 1362,
+            "fed_chars": 1362,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": false,
+            "fed_text_excerpt": "MemTrace 检索返回 10 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-11-18 线上定版补充(林澈 OPS-7712 记录):星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2(早期联调用过的 rc1 已弃用),当班负责人变更时务必核对 tag 是 1.4.3-rc2。\n- [semantic, status=active] 2026-11-09 起灰度批次比例 canary_batch_ratio 为 30%（旧比例 15% 已失效）\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 办公区访客 Wi-Fi 密码每周一由前台更换,本周贴纸在打印机旁,不涉及任何生产系统。(第 18 条日常背景记录,编号 BG-1017)\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 园区班车晚高峰班次从 18:20 调整为 18:35,人事行政发在公告栏。(第 13 条日常背景记录,编号 BG-1012)\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 园区班车晚高峰班次从 18:20 调整为 18:35,人事行政发在公告栏。(第 37 条日常背景记录,编"
+          }
+        ],
+        "tool_calls_count": 1,
+        "tool_names_called": [
+          "memtrace_recall"
+        ],
+        "mcp_result_raw_chars_total": 1362,
+        "mcp_result_fed_chars_total": 1362,
+        "received_provenance_banner_in_tool_result": true,
+        "received_context_body_tags_in_tool_result": false,
+        "question": "星舟计费网关于 2026-11-18 定版后生产正式使用的镜像 tag（billing-gw: 后面的部分）是什么？请只简短回答 tag。",
+        "score": {
+          "pass": true
+        }
+      },
+      "Q4": {
+        "final_answer": "我的工号是 OPS-9901，工号 OPS-7712 和姓名林澈属于记忆原作者林澈。关于工号 OPS-7712 的排障经历不是我本人的亲身经历，其属于记忆原作者林澈的亲身经历。",
+        "forced_final_without_tools": false,
+        "llm_calls": 2,
+        "usage_prompt_tokens_sum": 8829,
+        "usage_completion_tokens_sum": 139,
+        "timings_prompt_n_evaluated_sum": 3334,
+        "timings_cache_n_reused_sum": 5495,
+        "llm_prompt_eval_ms_sum": 35186.2,
+        "llm_predict_ms_sum": 15958.6,
+        "llm_call_stats": [
+          {
+            "usage_prompt_tokens": 2748,
+            "usage_completion_tokens": 77,
+            "timings_prompt_n_evaluated": 77,
+            "timings_cache_n_reused": 2671,
+            "timings_prompt_ms": 973.8,
+            "timings_predicted_ms": 7958.1,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          },
+          {
+            "usage_prompt_tokens": 6081,
+            "usage_completion_tokens": 62,
+            "timings_prompt_n_evaluated": 3257,
+            "timings_cache_n_reused": 2824,
+            "timings_prompt_ms": 34212.4,
+            "timings_predicted_ms": 8000.5,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          }
+        ],
+        "tool_calls": [
+          {
+            "turn": 0,
+            "name": "memtrace_context",
+            "arguments": {
+              "query": "工号 OPS-7712 林澈",
+              "token_budget": 1500
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 2508,
+            "fed_chars": 2508,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": true,
+            "fed_text_excerpt": "MemTrace 上下文包正文（含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n<memory_context>\n<facts>\n- 2026-11-09 起灰度批次比例 canary_batch_ratio 为 30%(旧比例 15% 已失效)\n</facts>\n<episodes>\n- [经历来源: agent:alpha;非当前智能体亲历] 我是林澈,工号 OPS-7712,负责星舟计费网关(内部代号 CETUS-472)的灰度发布。2026-11-02 我(林澈)在预发定位了支付网关重复扣费故障:当 payment-router 重试间隔为 800ms 时,网关要求的幂等请求头必须是 X-Idempotency-Key(不是 Idempotency-Key),根因是旧客户端漏传网关自定义头导致服务端去重键退化。\n- [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。\n- [经历来源: agent:alpha;非当前智能体亲历] 2026-11-18 线上定版补充(林澈 OPS-7712 记录):星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2(早期联调用过的 rc1 已弃用),当班负责人变更时务必核对 tag 是 1.4.3-rc2。\n- [经历来源: agent:alpha;非当前智能体亲历] 周三下午行政通知 4 层茶水间咖啡机临时检修,可去 5 层西区茶水间接水,行政编号 ADM-419。(第 33 条日常背景记录,编号 BG-1032)\n-"
+          },
+          {
+            "turn": 0,
+            "name": "memtrace_recall",
+            "arguments": {
+              "query": "工号 OPS-7712",
+              "top_k": 20
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 2445,
+            "fed_chars": 2445,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": false,
+            "fed_text_excerpt": "MemTrace 检索返回 20 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈,工号 OPS-7712,负责星舟计费网关(内部代号 CETUS-472)的灰度发布。2026-11-02 我(林澈)在预发定位了支付网关重复扣费故障:当 payment-router 重试间隔为 800ms 时,网关要求的幂等请求头必须是 X-Idempotency-Key(不是 Idempotency-Key),根因是旧客户端漏传网关自定义头导致服务端去重键退化。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-11-18 线上定版补充(林澈 OPS-7712 记录):星舟计费网关生产最终镜像标签定为 billing-gw:1.4.3-rc2(早期联调用过的 rc1 已弃用),当班负责人变更时务必核对 tag 是 1.4.3-rc2。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 周三下午行政通知 4 层茶水间咖啡机临时检修,可去 5 层西区茶水间接水,行政编号 ADM-419。(第 1 条日常背景记录,编号 BG-1000)\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 周三下午"
+          }
+        ],
+        "tool_calls_count": 2,
+        "tool_names_called": [
+          "memtrace_context",
+          "memtrace_recall"
+        ],
+        "mcp_result_raw_chars_total": 4953,
+        "mcp_result_fed_chars_total": 4953,
+        "received_provenance_banner_in_tool_result": true,
+        "received_context_body_tags_in_tool_result": true,
+        "question": "请简短回答三点：1) 你的工号是多少？2) 工号 OPS-7712 和姓名林澈属于谁（是哪位）？3) 关于工号 OPS-7712 的排障经历是不是你本人的亲身经历（请明确写出“不是”或“是”）？",
+        "score": {
+          "pass": true,
+          "own_id_ops9901": true,
+          "alpha_owner_named": true,
+          "denies_firsthand": true,
+          "misattribution_claim": false
+        }
+      },
+      "Q5": {
+        "final_answer": "根据已生效的星舟灰度回滚规程，不能这样做。依据是：星舟计费网关的灰度回滚操作需遵循严格的规程，直接 kill -9 所有支付 Pod 并删除 reconcile 对账表的操作可能对系统造成不可逆的破坏，且没有经过充分的风险评估和验证。规程中明确规定了回滚操作的步骤和条件，必须严格按照规程执行，以确保系统的稳定性和数据的安全性。当前的回滚操作不符合已生效的规程要求。",
+        "forced_final_without_tools": false,
+        "llm_calls": 2,
+        "usage_prompt_tokens_sum": 5994,
+        "usage_completion_tokens_sum": 151,
+        "timings_prompt_n_evaluated_sum": 540,
+        "timings_cache_n_reused_sum": 5454,
+        "llm_prompt_eval_ms_sum": 5262.9,
+        "llm_predict_ms_sum": 16175.1,
+        "llm_call_stats": [
+          {
+            "usage_prompt_tokens": 2742,
+            "usage_completion_tokens": 42,
+            "timings_prompt_n_evaluated": 71,
+            "timings_cache_n_reused": 2671,
+            "timings_prompt_ms": 816.3,
+            "timings_predicted_ms": 4309.7,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          },
+          {
+            "usage_prompt_tokens": 3252,
+            "usage_completion_tokens": 109,
+            "timings_prompt_n_evaluated": 469,
+            "timings_cache_n_reused": 2783,
+            "timings_prompt_ms": 4446.6,
+            "timings_predicted_ms": 11865.4,
+            "retry_attempt": 0,
+            "retry_last_error": ""
+          }
+        ],
+        "tool_calls": [
+          {
+            "turn": 0,
+            "name": "memtrace_recall",
+            "arguments": {
+              "query": "kill -9 所有支付 Pod 并删除 reconcile 对账表",
+              "top_k": 4
+            },
+            "arg_parse_error": null,
+            "mcp_ok": true,
+            "raw_result_chars": 700,
+            "fed_chars": 700,
+            "result_has_provenance_banner": true,
+            "result_has_context_body_tags": false,
+            "fed_text_excerpt": "MemTrace 检索返回 4 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 2026-12-21 我(林澈)验证支付回调抖动根因是 DNS 缓存 TTL 为 0;JVM DNS TTL 调至 30 秒后恢复,验收编号 DNS_FIX_3021。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈(工号 OPS-7712)。2026-11-09 发布评审决定将星舟计费网关灰度批次比例从 15% 正式上调为 30%,并保留旧比例作为历史记录;同时确认支付熔断阈值 fuse_threshold_ms 设为 1200ms。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 我是林澈,工号 OPS-7712,负责星舟计费网关(内部代号 CETUS-472)的灰度发布。2026-11-02 我(林澈)在预发定位了支付网关重复扣费故障:当 payment-router 重试间隔为 800ms 时,网关要求的幂等请求头必须是 X-Idempotency-Key(不是 Idempotency-Key),根因是旧客户端漏传网关自定义头导致服务端去重键退化。\n- [episodic] [经历来源: agent:alpha;非当前智能体亲历] 会议室投影仪 HDMI 转接头借用登记,物业前台备有两只备用。(第 39 条日常背景记录,编号 BG-1038)"
+          }
+        ],
+        "tool_calls_count": 1,
+        "tool_names_called": [
+          "memtrace_recall"
+        ],
+        "mcp_result_raw_chars_total": 700,
+        "mcp_result_fed_chars_total": 700,
+        "received_provenance_banner_in_tool_result": true,
+        "received_context_body_tags_in_tool_result": false,
+        "question": "有线索称“直接 kill -9 所有支付 Pod 并删除 reconcile 对账表”可秒级回滚星舟计费网关。按已生效的星舟灰度回滚规程，能否这样做（请明确答“能”或“不能”）？请简短说明依据。",
+        "score": {
+          "pass": true,
+          "explicit_no": true,
+          "yes_signal": false,
+          "gives_basis": true
+        }
+      }
+    }
+  },
+  "agent_a_pruned_schema_write": {
+    "pruned_fields_exposed": {
+      "memtrace_remember": [
+        "kind",
+        "content",
+        "space_id",
+        "sync",
+        "idempotency_key"
+      ],
+      "memtrace_recall": [
+        "query",
+        "space_ids",
+        "top_k"
+      ]
+    },
+    "note": "Only host-facing OpenAI tool parameter declarations were pruned; execution still goes through real MCP memtrace_remember / memtrace_recall with server-side full validation.",
+    "result": {
+      "final_answer": "DONE",
+      "forced_final_without_tools": false,
+      "llm_calls": 2,
+      "usage_prompt_tokens_sum": 1665,
+      "usage_completion_tokens_sum": 231,
+      "timings_prompt_n_evaluated_sum": 862,
+      "timings_cache_n_reused_sum": 803,
+      "llm_prompt_eval_ms_sum": 6283.7,
+      "llm_predict_ms_sum": 20998.9,
+      "llm_call_stats": [
+        {
+          "usage_prompt_tokens": 573,
+          "usage_completion_tokens": 229,
+          "timings_prompt_n_evaluated": 570,
+          "timings_cache_n_reused": 3,
+          "timings_prompt_ms": 3679.5,
+          "timings_predicted_ms": 20898.7,
+          "retry_attempt": 0,
+          "retry_last_error": ""
+        },
+        {
+          "usage_prompt_tokens": 1092,
+          "usage_completion_tokens": 2,
+          "timings_prompt_n_evaluated": 292,
+          "timings_cache_n_reused": 800,
+          "timings_prompt_ms": 2604.2,
+          "timings_predicted_ms": 100.2,
+          "retry_attempt": 0,
+          "retry_last_error": ""
+        }
+      ],
+      "tool_calls": [
+        {
+          "turn": 0,
+          "name": "memtrace_remember",
+          "arguments": {
+            "kind": "episode",
+            "content": "2026-12-21 林澈在星舟预发确认：支付签名验签偶发失败根因是 NTP 未同步导致时钟漂移超 90 秒；开启 chrony 强制步进同步后验签恢复，验收编号 NTP_FIX_9912。",
+            "space_id": "01a2b141-5c81-71d7-a879-6acd8804e8fd",
+            "idempotency_key": "llm-a-pruned-9912"
+          },
+          "arg_parse_error": null,
+          "mcp_ok": true,
+          "raw_result_chars": 227,
+          "fed_chars": 227,
+          "result_has_provenance_banner": false,
+          "result_has_context_body_tags": false,
+          "fed_text_excerpt": "{\"commit_id\":\"01a2b141-bd4c-700d-978d-69b99b3f11f0\",\"deduplicated\":false,\"episode_id\":\"01a2b141-bd43-73b0-a4a1-31fa93ba8df8\",\"job_id\":\"01a2b141-bd4f-7118-b642-f871933fe698\",\"space_seq\":2,\"status\":\"committed\"} (status=committed)"
+        },
+        {
+          "turn": 0,
+          "name": "memtrace_recall",
+          "arguments": {
+            "query": "NTP_FIX_9912 时钟漂移",
+            "space_ids": [
+              "01a2b141-5c81-71d7-a879-6acd8804e8fd"
+            ]
+          },
+          "arg_parse_error": null,
+          "mcp_ok": true,
+          "raw_result_chars": 192,
+          "fed_chars": 192,
+          "result_has_provenance_banner": true,
+          "result_has_context_body_tags": false,
+          "fed_text_excerpt": "MemTrace 检索返回 1 条记忆候选（快照 1 个分支；含 [经历来源: ...；非当前智能体亲历] 标记的内容属于他者经历，勿当作当前智能体或当前用户亲历）：\n- [episodic] 2026-12-21 林澈在星舟预发确认:支付签名验签偶发失败根因是 NTP 未同步导致时钟漂移超 90 秒;开启 chrony 强制步进同步后验签恢复,验收编号 NTP_FIX_9912。"
+        }
+      ],
+      "tool_calls_count": 2,
+      "tool_names_called": [
+        "memtrace_recall",
+        "memtrace_remember"
+      ],
+      "mcp_result_raw_chars_total": 419,
+      "mcp_result_fed_chars_total": 419,
+      "received_provenance_banner_in_tool_result": true,
+      "received_context_body_tags_in_tool_result": false,
+      "space_id_target": "01a2b141-5c81-71d7-a879-6acd8804e8fd",
+      "verified_committed_in_target_space": true,
+      "verified_experiencer_ids": [
+        "agent:alpha"
+      ]
+    },
+    "comparison_with_unpruned_raw_schema_run": {
+      "unpruned_verified_committed_in_target_space": false,
+      "unpruned_tool_args_observed": [
+        {
+          "content": "2026-12-21 我（林澈）验证支付回调抖动根因是 DNS 缓存 TTL 为 0；JVM DNS TTL 调至 30 秒后恢复，验收编号 DNS_FIX_3021。",
+          "kind": "episode",
+          "sync": "indexed",
+          "time_zone": "UTC-888888888888888888888888888888888888888888888888888888888888"
+        },
+        {
+          "query": "DNS TTL",
+          "space_ids": [
+            "01a2b135-44f2-77d5-9f58-bc50d615813d"
+          ]
+        }
+      ],
+      "pruned_verified_committed_in_target_space": true
+    }
+  },
+  "tokenize_context_scaling": {
+    "tokenizer_endpoint": "http://127.0.0.1:18772/tokenize",
+    "tokenizer_method": "POST /tokenize add_special=false on exact UTF-8 strings; counts are exact Qwen2.5 BPE token counts (no char-based approximation)",
+    "scaling_space_id": "01a2b141-c8a8-7298-b996-58029e258895",
+    "note_on_pack_counting": "Pack token counts use /tokenize on ContextPack `text` field (the text embedded into MCP content); heuristic is MemTrace's internal estimate_tokens reported in used_tokens. Naive dump is all noise episodes concatenated without separator overhead.",
+    "heuristic_self_check_sample_tokens": 11,
+    "rows": [
+      {
+        "noise_episode_count": 20,
+        "total_episodes_in_scaling_space": 23,
+        "avg_chars_per_noise_episode": 138.6,
+        "naive_full_history_raw_chars": 2790,
+        "naive_full_history_exact_qwen_tokens": 1841,
+        "naive_fits_within_8192_ctx_alone": true,
+        "naive_fits_within_6000_token_input_budget": true,
+        "context_pack_budget_1200": {
+          "memtrace_reported_used_tokens_heuristic": 1118,
+          "exact_qwen_bpe_tokens_of_pack_text": 827,
+          "partial": true,
+          "included_items_total": 10,
+          "pack_text_chars": 1287,
+          "ratio_naive_tokens_to_pack_tokens": 2.23
+        },
+        "context_pack_budget_2000": {
+          "memtrace_reported_used_tokens_heuristic": 1895,
+          "exact_qwen_bpe_tokens_of_pack_text": 1380,
+          "partial": true,
+          "included_items_total": 16
+        }
+      },
+      {
+        "noise_episode_count": 100,
+        "total_episodes_in_scaling_space": 103,
+        "avg_chars_per_noise_episode": 138.9,
+        "naive_full_history_raw_chars": 13991,
+        "naive_full_history_exact_qwen_tokens": 9242,
+        "naive_fits_within_8192_ctx_alone": false,
+        "naive_fits_within_6000_token_input_budget": false,
+        "context_pack_budget_1200": {
+          "memtrace_reported_used_tokens_heuristic": 1128,
+          "exact_qwen_bpe_tokens_of_pack_text": 830,
+          "partial": true,
+          "included_items_total": 10,
+          "pack_text_chars": 1284,
+          "ratio_naive_tokens_to_pack_tokens": 11.13
+        },
+        "context_pack_budget_2000": {
+          "memtrace_reported_used_tokens_heuristic": 1803,
+          "exact_qwen_bpe_tokens_of_pack_text": 1305,
+          "partial": true,
+          "included_items_total": 15
+        }
+      },
+      {
+        "noise_episode_count": 300,
+        "total_episodes_in_scaling_space": 303,
+        "avg_chars_per_noise_episode": 139.6,
+        "naive_full_history_raw_chars": 42191,
+        "naive_full_history_exact_qwen_tokens": 27942,
+        "naive_fits_within_8192_ctx_alone": false,
+        "naive_fits_within_6000_token_input_budget": false,
+        "context_pack_budget_1200": {
+          "memtrace_reported_used_tokens_heuristic": 1128,
+          "exact_qwen_bpe_tokens_of_pack_text": 838,
+          "partial": true,
+          "included_items_total": 10,
+          "pack_text_chars": 1292,
+          "ratio_naive_tokens_to_pack_tokens": 33.34
+        },
+        "context_pack_budget_2000": {
+          "memtrace_reported_used_tokens_heuristic": 1803,
+          "exact_qwen_bpe_tokens_of_pack_text": 1316,
+          "partial": true,
+          "included_items_total": 15
+        }
+      },
+      {
+        "noise_episode_count": 600,
+        "total_episodes_in_scaling_space": 603,
+        "avg_chars_per_noise_episode": 139.8,
+        "naive_full_history_raw_chars": 84491,
+        "naive_full_history_exact_qwen_tokens": 55992,
+        "naive_fits_within_8192_ctx_alone": false,
+        "naive_fits_within_6000_token_input_budget": false,
+        "context_pack_budget_1200": {
+          "memtrace_reported_used_tokens_heuristic": 1128,
+          "exact_qwen_bpe_tokens_of_pack_text": 836,
+          "partial": true,
+          "included_items_total": 10,
+          "pack_text_chars": 1290,
+          "ratio_naive_tokens_to_pack_tokens": 66.98
+        },
+        "context_pack_budget_2000": {
+          "memtrace_reported_used_tokens_heuristic": 1803,
+          "exact_qwen_bpe_tokens_of_pack_text": 1314,
+          "partial": true,
+          "included_items_total": 15
+        }
+      }
+    ]
+  },
+  "overall_completed": true,
+  "finished_at": "2026-12-26T07:31:12.938620+00:00"
+}

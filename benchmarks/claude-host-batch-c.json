@@ -1,0 +1,33 @@
+{
+  "suite": "Claude Code real host E2E: memory accumulation, MountProfile URL mounting, provenance_preserve, token & task benchmarks",
+  "started_at": "2026-12-26T07:06:50.387303+00:00",
+  "claude_cli": "C:\\nvm4w\\nodejs\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe",
+  "claude_version": "2.1.195 (Claude Code)",
+  "requested_model": "sonnet",
+  "max_turns_per_run": 8,
+  "isolation_flags": [
+    "--strict-mcp-config",
+    "--mcp-config <per-run file>",
+    "--setting-sources ''",
+    "--no-session-persistence",
+    "--tools ''",
+    "--permission-mode dontAsk",
+    "fresh empty cwd",
+    "built-in tools disabled (only allowed MCP tools exposed)"
+  ],
+  "note_on_usage": "usage / modelUsage / total_cost_usd_reported are taken verbatim from Claude Code stream-json result events (Anthropic API reported). Subscriptions may report total_cost_usd=0. input_tokens excludes cache_read/cache_creation tokens, which are also reported separately; modelUsage shows exact model(s) actually used.",
+  "runs": {},
+  "preflight": {},
+  "claude_auth_status": {
+    "loggedIn": false,
+    "authMethod": "none",
+    "apiProvider": "firstParty"
+  },
+  "model_runs_executed": 0,
+  "status": "blocked_claude_not_logged_in",
+  "rerun_instructions": [
+    "1) Interactive login once in your own terminal: claude auth login (or set ANTHROPIC_API_KEY in your shell environment).",
+    "2) Ensure the Batch C servers are running (or run scripts/dual_agent_host_e2e.py again to regenerate live MountProfile fixture).",
+    "3) Re-run: python scripts/claude_host_batch_c.py --model sonnet --report benchmarks/claude-host-batch-c.json"
+  ]
+}

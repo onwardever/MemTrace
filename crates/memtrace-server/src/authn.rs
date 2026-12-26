@@ -37,10 +37,15 @@ pub struct AuthManager {
 
 impl AuthManager {
     pub fn new(cfg: MemTraceConfig, store: Arc<Store>) -> Arc<Self> {
+        let http = reqwest::Client::builder()
+            .connect_timeout(std::time::Duration::from_secs(5))
+            .timeout(std::time::Duration::from_secs(10))
+            .build()
+            .unwrap_or_default();
         Arc::new(Self {
             cfg,
             store,
-            http: reqwest::Client::new(),
+            http,
             jwks_cache: tokio::sync::RwLock::new(None),
         })
     }
@@ -172,12 +177,12 @@ impl AuthManager {
         Ok(ctx)
     }
 
-    async fn load_jwks(&self, cfg: &JwtAuthConfig) -> Result<Value, AuthReject> {
+    async fn load_jwks(&self, cfg: &JwtAuthConfig, force_refresh: bool) -> Result<Value, AuthReject> {
         if let Some(j) = &cfg.jwks_json {
             return Ok(j.clone());
         }
         if let Some(url) = &cfg.jwks_url {
-            {
+            if !force_refresh {
                 let g = self.jwks_cache.read().await;
                 if let Some((ts, v)) = g.as_ref() {
                     if ts.elapsed() < std::time::Duration::from_secs(300) {
@@ -206,30 +211,11 @@ impl AuthManager {
             Algorithm::ES384 => Algorithm::ES384,
             _ => return Err(AuthReject::unauthorized("jwt algorithm not allowed")),
         };
-        let jwks = self.load_jwks(cfg).await?;
-        let keys = jwks.get("keys").and_then(Value::as_array).cloned().unwrap_or_default();
-        let mut dec_key: Option<DecodingKey> = None;
-        for k in &keys {
-            if let (Some(want_kid), Some(kid)) = (&header.kid, k.get("kid").and_then(Value::as_str)) {
-                if want_kid != kid {
-                    continue;
-                }
-            }
-            let n = k.get("n").and_then(Value::as_str);
-            let e = k.get("e").and_then(Value::as_str);
-            let x = k.get("x").and_then(Value::as_str);
-            let y = k.get("y").and_then(Value::as_str);
-            let candidate = match (n, e, x, y, alg) {
-                (Some(n), Some(e), _, _, Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512) => {
-                    DecodingKey::from_rsa_components(n, e).ok()
-                }
-                (_, _, Some(x), Some(y), Algorithm::ES256) => DecodingKey::from_ec_components(x, y).ok(),
-                _ => None,
-            };
-            if candidate.is_some() {
-                dec_key = candidate;
-                break;
-            }
+        let jwks = self.load_jwks(cfg, false).await?;
+        let mut dec_key = find_jwk_decoding_key(&jwks, &header, alg);
+        if dec_key.is_none() && cfg.jwks_url.is_some() {
+            let refreshed = self.load_jwks(cfg, true).await?;
+            dec_key = find_jwk_decoding_key(&refreshed, &header, alg);
         }
         let key = dec_key.ok_or_else(|| AuthReject::unauthorized("no matching jwk for token"))?;
         let mut validation = Validation::new(alg);
@@ -272,6 +258,32 @@ impl AuthManager {
         ctx.persona_transfer_authorized = persona_transfer;
         Ok(ctx)
     }
+}
+
+fn find_jwk_decoding_key(jwks: &Value, header: &jsonwebtoken::Header, alg: Algorithm) -> Option<DecodingKey> {
+    let keys = jwks.get("keys").and_then(Value::as_array)?;
+    for k in keys {
+        if let (Some(want_kid), Some(kid)) = (&header.kid, k.get("kid").and_then(Value::as_str)) {
+            if want_kid != kid {
+                continue;
+            }
+        }
+        let n = k.get("n").and_then(Value::as_str);
+        let e = k.get("e").and_then(Value::as_str);
+        let x = k.get("x").and_then(Value::as_str);
+        let y = k.get("y").and_then(Value::as_str);
+        let candidate = match (n, e, x, y, alg) {
+            (Some(n), Some(e), _, _, Algorithm::RS256 | Algorithm::RS384 | Algorithm::RS512) => {
+                DecodingKey::from_rsa_components(n, e).ok()
+            }
+            (_, _, Some(x), Some(y), Algorithm::ES256) => DecodingKey::from_ec_components(x, y).ok(),
+            _ => None,
+        };
+        if candidate.is_some() {
+            return candidate;
+        }
+    }
+    None
 }
 
 pub fn sanitize_sub_to_principal(sub: &str) -> String {

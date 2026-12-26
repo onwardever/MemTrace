@@ -1,0 +1,61 @@
+{
+  "suite": "OAuth 2.1 Authorization Code + S256 PKCE + RS256 JWT + RFC 9728 PRM on Keycloak + MemTrace",
+  "started_at": "2026-12-26T07:02:38.552630+00:00",
+  "keycloak_url_external": "http://127.0.0.1:18773",
+  "realm": "memtrace-batchc",
+  "resource_audience": "http://127.0.0.1:18780/mcp",
+  "checks": {
+    "pkce_and_jwt_issuance": {
+      "authorization_code_with_s256_flow_ok": true,
+      "direct_password_grant_disabled_on_client": true,
+      "issuer_exact_match": "http://127.0.0.1:18773/realms/memtrace-batchc",
+      "jwt_alg_rs256": true,
+      "alpha_aud_claim": [
+        "http://127.0.0.1:18780/mcp",
+        "account"
+      ],
+      "alpha_sub_differs_from_beta_sub": true,
+      "alpha_sub_short": "49349db5-917…",
+      "alpha_scope_claim": "openid memory:export memory:write memory:read memory:policy profile memory:grant email",
+      "read_only_scope_request_only_grants_memory_read": true,
+      "pkce_wrong_verifier_rejected": {
+        "status_code": 400,
+        "body": "{\"error\":\"invalid_grant\",\"error_description\":\"PKCE verification failed: Code mismatch\"}"
+      },
+      "wrong_aud_client_token_lacks_resource_aud": true,
+      "keycloak_expires_in": 300
+    },
+    "unauthenticated_challenge_and_prm": {
+      "status_code": 401,
+      "www_authenticate": "Bearer resource_metadata=\"http://127.0.0.1:18780/.well-known/oauth-protected-resource\"",
+      "prm_url": "http://127.0.0.1:18780/.well-known/oauth-protected-resource",
+      "prm_resource": "http://127.0.0.1:18780/mcp",
+      "prm_authorization_servers": [
+        "http://127.0.0.1:18773/realms/memtrace-batchc"
+      ]
+    },
+    "wrong_audience_token_rejected_401": true,
+    "oauth_scope_enforcement_read_vs_write": {
+      "write_status": 403,
+      "recall_status": 200
+    },
+    "oauth_cross_user_mount_flow": {
+      "alpha_oauth_principal": "usr:49349db5-9172-4a6c-aac3-7ac3a8b8a141",
+      "beta_oauth_principal": "usr:93abf5d5-fd76-433d-a127-d50f814e08b7",
+      "distinct_principals": true,
+      "bob_denied_before_space_grant": true,
+      "alpha_granted_bob_read_via_rest": true,
+      "mount_profile_url": "http://127.0.0.1:18780/mcp/mounts/mprof_5e29756491471766eef66e7ce5fdc61af7dbc47278312469",
+      "mcp_config_template_keys": [
+        "memtrace-bob-mounted-from-alpha-oauth"
+      ],
+      "recall_content_has_banner_and_alpha_principal": true,
+      "context_content_has_memory_body_and_banner": true,
+      "readonly_mount_write_blocked": true,
+      "stdio_proxy_with_oauth_bearer_ok": true,
+      "revoke_mount_profile_blocks_subsequent_calls": true
+    }
+  },
+  "overall_completed": true,
+  "elapsed_seconds": 1.24
+}

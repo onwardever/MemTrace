@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "memtrace-mounted-stdio": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "exec",
+        "-i",
+        "<RELAY_CONTAINER_NAME>",
+        "/usr/local/bin/memtrace",
+        "mcp",
+        "--stdio",
+        "--proxy",
+        "http://<SERVER_CONTAINER_NAME>:8765/mcp/mounts/<MOUNT_PROFILE_ID>"
+      ],
+      "env": {
+        "MEMTRACE_BEARER_TOKEN": "<BEARER_TOKEN>"
+      }
+    }
+  }
+}

@@ -218,8 +218,9 @@ impl Engine {
             (None, b) => b,
         };
 
-        // Snapshot pin support for mount_id in snapshot mode.
+        // Snapshot/commit pin support for mount_id and MountProfile URL (per branch watermark).
         let mut snapshot_pin: Option<Uuid> = None;
+        let mut profile_commit_pins: HashMap<(Uuid, Uuid), Uuid> = HashMap::new();
         let mut identity_policy = "provenance_preserve".to_string();
         if let Some(mid) = input.get("mount_id").and_then(Value::as_str) {
             let (found, m) = self.load_mount_row(auth, mid).await?;
@@ -231,6 +232,14 @@ impl Engine {
             if let Some(prof) = self.load_mount_profile_row(auth, mp).await? {
                 if let Some(ip) = prof["spec"].get("identity_policy").and_then(Value::as_str) {
                     identity_policy = ip.to_string();
+                }
+                for entry in prof["spec"]["spaces"].as_array().into_iter().flatten() {
+                    let sid_u = entry.get("space_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+                    let bid_u = entry.get("branch_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+                    let cid_u = entry.get("commit_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+                    if let (Some(su), Some(bu), Some(cu)) = (sid_u, bid_u, cid_u) {
+                        profile_commit_pins.insert((su, bu), cu);
+                    }
                 }
             }
         }
@@ -257,7 +266,8 @@ impl Engine {
             let sid = *sid;
             let bid = *bid;
             let _route_info = self.store.resolve_space_routing(sid, &consistency).await?;
-            let (local_seq, head_commit) = self.effective_local_seq_for_branch(auth, sid, bid, snapshot_pin, known_at).await?;
+            let pair_pin = snapshot_pin.or_else(|| profile_commit_pins.get(&(sid, bid)).copied());
+            let (local_seq, head_commit) = self.effective_local_seq_for_branch(auth, sid, bid, pair_pin, known_at).await?;
             if let Some(&floor) = causal_floor.get(&sid) {
                 if local_seq < floor {
                     return Err(StoreError {

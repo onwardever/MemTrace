@@ -57,6 +57,29 @@ impl EmbeddingProfile {
     }
 }
 
+pub fn normalize_model_profile_id(raw: &str) -> String {
+    let mut s: String = raw
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' { c } else { '_' })
+        .collect();
+    if s.is_empty() {
+        s = "mp".into();
+    }
+    if !s.starts_with(|c: char| c.is_ascii_lowercase()) {
+        s = format!("mp_{s}");
+    }
+    while s.chars().count() < 2 {
+        s.push('_');
+    }
+    if s.chars().count() > 64 {
+        let digest = memtrace_core::hash::sha256_hex(raw.as_bytes());
+        s = format!("{}_{}", s.chars().take(55).collect::<String>(), &digest[..8]);
+    }
+    s
+}
+
 pub fn vec_to_literal(v: &[f32]) -> String {
     let mut s = String::with_capacity(v.len() * 8 + 2);
     s.push('[');
@@ -166,16 +189,24 @@ impl OpenAiEmbeddingProvider {
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .unwrap_or_default();
+        let raw_rev: String = model_revision.into();
+        let rev_trim = raw_rev.trim();
+        let rev_chars = rev_trim.chars().count();
+        let rev_digest = if !(8..=128).contains(&rev_chars) {
+            format!("sha256:{}", memtrace_core::hash::sha256_hex(format!("{}|{}", model_s, rev_trim).as_bytes()))
+        } else {
+            rev_trim.to_string()
+        };
         Self {
             client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
             api_key,
             model: model_s.clone(),
             profile: EmbeddingProfile {
-                model_profile_id: profile_id.to_string(),
+                model_profile_id: normalize_model_profile_id(profile_id),
                 provider: "openai-compatible".into(),
                 model_name: model_s,
-                model_revision_digest: model_revision.into(),
+                model_revision_digest: rev_digest,
                 dim,
                 distance_metric: "cosine".into(),
                 normalization: "l2".into(),
@@ -232,5 +263,39 @@ impl EmbeddingProvider for OpenAiEmbeddingProvider {
             }
             Ok(out)
         })
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn matches_manifest_profile_id(s: &str) -> bool {
+        let ch: Vec<char> = s.chars().collect();
+        (2..=64).contains(&ch.len())
+            && ch[0].is_ascii_lowercase()
+            && ch[1..].iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '_')
+    }
+
+    #[test]
+    fn openai_profile_normalization_satisfies_mtrace_manifest_contract() {
+        let p1 = OpenAiEmbeddingProvider::new("http://127.0.0.1:1/v1", None, "bge-m3", "bge-m3", 1024, "emb-bge-m3").profile();
+        assert_eq!(p1.model_profile_id, "emb_bge_m3");
+        assert!(matches_manifest_profile_id(&p1.model_profile_id));
+        assert!((8..=128).contains(&p1.model_revision_digest.chars().count()));
+        assert_eq!(p1.fingerprint_sha256, p1.computed_fingerprint().unwrap());
+        let m = p1.to_manifest_json();
+        assert_eq!(m["model_profile_id"], "emb_bge_m3");
+        assert!(m["model_revision_digest"].as_str().unwrap().len() >= 8);
+
+        let p2 = OpenAiEmbeddingProvider::new("http://other-host:8765/v1", None, "bge-m3", "bge-m3", 1024, "emb_bge_m3").profile();
+        assert_eq!(p1.computed_fingerprint().unwrap(), p2.computed_fingerprint().unwrap(), "equivalent profiles must yield same fingerprint for vector reuse on import");
+
+        let long_id = format!("Emb-{}-Custom/Profile", "X".repeat(120));
+        let p_long = OpenAiEmbeddingProvider::new("http://127.0.0.1:1/v1", None, "text-embedding-3-large", "r".repeat(300), 1024, &long_id).profile();
+        assert!(matches_manifest_profile_id(&p_long.model_profile_id), "normalized long id: {}", p_long.model_profile_id);
+        assert!((8..=128).contains(&p_long.model_revision_digest.chars().count()));
+        assert!(p_long.model_revision_digest.len() <= 128);
     }
 }
