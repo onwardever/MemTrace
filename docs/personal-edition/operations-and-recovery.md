@@ -21,7 +21,9 @@
 2. 环境变量 `MEMTRACE_HOME`（未设 `--data-dir` 时生效）；
 3. 上表的平台默认目录。
 
-桌面应用（Tauri 薄壳）与 CLI 默认使用**完全相同的数据目录规则**，并同样支持 `--data-dir`（双击图标默认走默认目录或 `MEMTRACE_HOME`）——因此桌面窗口里记录的记忆，本机 AI 工具通过 stdio MCP 默认就能读到同一份库。
+桌面应用（Tauri 薄壳）与 CLI 默认使用**完全相同的数据目录规则**，并同样支持 `--data-dir`（双击图标默认走默认目录或 `MEMTRACE_HOME`）。本地数据库直接内嵌在桌面进程内（双击图标只打开桌面窗口，不另起外部库进程或命令行黑框）；桌面二进制同时是双模程序——不带子命令（或只带 `--data-dir` / `--pair-ticket`）时启动桌面 GUI，带 `mcp --stdio`、`doctor`、`init` 等子命令时直接以纯后台 CLI/MCP 模式运行（不初始化 Tauri/GUI、不抢 `desktop.lock`）。因此桌面窗口「挂给本机 AI」生成与自检的 stdio 配置直接指向桌面程序自身，即使桌面窗口正开着，AI 宿主拉起的 stdio 子进程也能通过 SQLite WAL 与共享 `session.lock` 同时读写同一份库。
+
+单文件便携版 `memtrace-personal`（Linux/macOS 发行包为 `.tar.gz`，解压出带 `0755` 权限的 `memtrace-personal`；Windows 为 `.exe`）不带任何子命令直接运行时，默认等价于 `serve`（监听 `127.0.0.1:8766` 并自动打开浏览器配对页面），不会在打印用法后一闪退出；显式传入 `mcp --stdio` 等子命令时行为不变。
 
 ### 1.2 数据目录内文件与目录构成
 

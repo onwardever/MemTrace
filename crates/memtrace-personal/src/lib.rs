@@ -7,6 +7,7 @@
 pub mod auth;
 pub mod auth_session;
 pub mod backup;
+pub mod cli;
 pub mod db;
 pub mod ddl;
 pub mod embed;

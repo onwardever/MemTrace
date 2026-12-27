@@ -371,7 +371,7 @@ PostgreSQL HA Shard Groups（规范事务真源）                        跨 Po
 | 验证范围 | 已实测结果 | 证据 / 复现入口 |
 |---|---|---|
 | 主 Rust 工作区 | clippy `-D warnings` **0 告警**；`cargo test --workspace` **111 passed / 0 failed**（27 单测 + 84 集成，PG17/18 真库、zot OCI、MinIO S3） | `crates/*/tests/`、`scripts/verify-all.sh` |
-| 个人版工作区与互拍 | 个人子区 clippy 0 告警、**42 passed / 0 failed**（1 项性能门禁忽略）；PG↔Personal L4 互拍 **B-1..B-8、C-1/C-2 全过** | [`personal-perf-mp4.json`](benchmarks/personal-perf-mp4.json)、`scripts/test-personal-interop.py` |
+| 个人版工作区与互拍 | 个人子区 clippy 0 告警、**46 passed / 0 failed**（1 项性能门禁忽略）；PG↔Personal L4 互拍 **B-1..B-8、C-1/C-2 全过** | [`personal-perf-mp4.json`](benchmarks/personal-perf-mp4.json)、`scripts/test-personal-interop.py` |
 | S3 共享迁移存储（跨 Pod） | PG `transfer_blobs` 共享存储与 S3 SigV4 对象存储均实测通过；S3 测试与 PITR 同时兼容 MinIO（本机历史实测）与 **RustFS 1.1.0**（公开 GHCR 镜像，CI 默认使用） | `pg_transfer_shared.rs`、`benchmarks/pitr-s3-rustfs-local.json` |
 | 供应链与静态门禁 | 两工作区 `cargo-deny`（advisories/licenses/bans/sources）均 EXIT 0；部署配置门禁与文档链接门禁全过 | `scripts/validate-deployments.py`、`scripts/validate_docs.py` |
 | SDK 与幂等重试 | Python SDK **7/7**、TypeScript SDK **7/7**（含丢首包响应后同幂等键重试恰好 1 条记录） | `sdk/python/tests/`、`sdk/typescript/test/` |

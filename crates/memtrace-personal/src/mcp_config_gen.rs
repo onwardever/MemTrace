@@ -513,6 +513,11 @@ async fn run_stdio_session(entry: &Value, _data_dir: &Path, total_timeout: Durat
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     if let Some(env_map) = entry.get("env").and_then(Value::as_object) {
         for (k, v) in env_map {
             if let Some(s) = v.as_str() {

@@ -7,7 +7,7 @@
 | 范围 | 实测结果 | 原始报告 / 说明 |
 |---|---|---|
 | 主 Rust 工作区 | `cargo clippy --workspace --all-targets -- -D warnings` 0 告警；`cargo test --workspace` **111 passed / 0 failed**（27 单测 + 84 集成，PG17/PG18 真库、zot OCI、MinIO S3） | 本文历史演进对照、[`implementation-status.md`](implementation-status.md) |
-| 个人版独立工作区 `crates/memtrace-personal` | clippy 0 告警；`cargo test` **42 passed / 0 failed**（1 项性能门禁忽略） | [`personal-edition/04-performance-benchmark-report.md`](personal-edition/04-performance-benchmark-report.md) |
+| 个人版独立工作区 `crates/memtrace-personal` | clippy 0 告警；`cargo test` **46 passed / 0 failed**（1 项性能门禁忽略） | [`personal-edition/04-performance-benchmark-report.md`](personal-edition/04-performance-benchmark-report.md) |
 | PG ↔ Personal 金标互拍（L4） | B-1..B-8、C-1/C-2 全部 PASS（真实 Server 进程 HTTP/CLI 与 Personal 对拍） | 复跑 `python scripts/test-personal-interop.py` |
 | SDK（Python / TypeScript） | 各 **7/7** 通过（含真实服务丢响应重试幂等断言）；TS SDK 对 CNPG HA 端点亦通过 | `sdk/python/tests/`、`sdk/typescript/test/` |
 | 跨分片数据面与在线搬迁 | 跨 PG17/PG18 不同库名路由读写、多库 jobs 消费与 `rebalance` 往返搬迁实测通过 | `pg_p0_regressions.rs`、[`runbooks/shard-rebalance.md`](runbooks/shard-rebalance.md) |

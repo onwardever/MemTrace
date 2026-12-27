@@ -29,7 +29,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-BUNDLE_EXTS = {".exe", ".msi", ".dmg", ".appimage", ".deb", ".gz"}
+BUNDLE_SPECS = {
+    "windows": (("nsis",), (".exe",)),
+    "macos": (("dmg",), (".dmg",)),
+    "linux": (("deb", "appimage"), (".deb", ".appimage")),
+}
 
 
 def canonical_bundle_name(src_name: str, ver: str, plat: str, arch: str) -> str:
@@ -77,12 +81,14 @@ def write_and_verify_sums(directory: Path) -> list[str]:
 
 
 def default_version(repo_root: Path) -> str:
-    ct = repo_root / "crates" / "memtrace-personal" / "Cargo.toml"
-    for line in ct.read_text(encoding="utf-8").splitlines():
-        s = line.strip()
-        if s.startswith("version ="):
-            return s.split('"')[1]
-    return "0.1.0"
+    for ct in (repo_root / "crates" / "memtrace-personal" / "Cargo.toml", repo_root / "Cargo.toml"):
+        if not ct.is_file():
+            continue
+        for line in ct.read_text(encoding="utf-8").splitlines():
+            s = line.strip()
+            if s.startswith("version ="):
+                return s.split('"')[1]
+    raise SystemExit("cannot determine default version from Cargo.toml; pass --version explicitly")
 
 
 def main() -> int:
@@ -138,15 +144,22 @@ def main() -> int:
         if args.bundle_dir:
             bdir = Path(args.bundle_dir)
             if bdir.is_dir():
+                subdirs, exts = BUNDLE_SPECS[args.plat]
+                search_dirs = [bdir] + [bdir / sub for sub in subdirs if (bdir / sub).is_dir()]
+                candidates: set[Path] = set()
+                for d in search_dirs:
+                    for p in d.iterdir():
+                        if p.is_file():
+                            candidates.add(p)
                 seen_bundle_names: dict[str, Path] = {}
-                for cand in sorted(bdir.rglob("*")):
+                for cand in sorted(candidates):
                     norm = str(cand).replace(chr(92), "/")
-                    if not cand.is_file() or ".app/" in norm:
+                    if ".app/" in norm:
                         continue
                     low = cand.name.lower()
                     if "/tools/" in norm or low.startswith("linuxdeploy") or low.startswith("apprun"):
                         continue
-                    keep = any(low.endswith(e) for e in BUNDLE_EXTS) or low.endswith(".app.tar.gz") or low.endswith(".dmg")
+                    keep = any(low.endswith(e) for e in exts)
                     if not keep:
                         continue
                     target_name = canonical_bundle_name(cand.name, ver, args.plat, args.arch)

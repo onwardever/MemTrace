@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "memtrace-bundle"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "age",
  "bytes",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "memtrace-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2948,7 +2948,7 @@ dependencies = [
 
 [[package]]
 name = "memtrace-personal"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2973,7 +2973,7 @@ dependencies = [
 
 [[package]]
 name = "memtrace-personal-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "memtrace-personal",
  "serde_json",

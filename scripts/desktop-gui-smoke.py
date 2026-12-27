@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import http.cookiejar
 import json
 import os
 import shutil
@@ -113,6 +114,68 @@ def query_episode_contents(db_path: Path) -> list[str]:
         return out
     finally:
         conn.close()
+
+
+def run_desktop_http_self_check(port: int, data_dir: Path) -> dict:
+    base = f"http://127.0.0.1:{port}"
+    token = (data_dir / "server_token").read_text(encoding="utf-8").strip()
+    no_cookie = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    invite_req = urllib.request.Request(
+        f"{base}/papi/auth/invite",
+        data=b"{}",
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+            "x-memtrace-local": "1",
+            "Origin": base,
+        },
+    )
+    with no_cookie.open(invite_req, timeout=10) as r:
+        invite = json.loads(r.read().decode("utf-8"))
+    url = invite.get("url", "")
+    assert "#t=" in url, f"invite response missing #t= url: {invite}"
+    fresh_ticket = url.split("#t=", 1)[1].strip()
+
+    cj = http.cookiejar.CookieJar()
+    authed = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(cj))
+    pair_req = urllib.request.Request(
+        f"{base}/papi/auth/pair",
+        data=json.dumps({"ticket": fresh_ticket}).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json", "Origin": base},
+    )
+    with authed.open(pair_req, timeout=10) as r:
+        pair_res = json.loads(r.read().decode("utf-8"))
+    assert pair_res.get("ok") is True, f"pair failed: {pair_res}"
+
+    out = {}
+    for label, payload in (("rw", {}), ("read_only", {"read_only": True})):
+        req = urllib.request.Request(
+            f"{base}/papi/mcp-config/self-check",
+            data=json.dumps(payload).encode("utf-8"),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "x-memtrace-local": "1",
+                "Origin": base,
+                "sec-fetch-site": "same-origin",
+            },
+        )
+        with authed.open(req, timeout=30) as r:
+            res = json.loads(r.read().decode("utf-8"))
+        assert res.get("ok") is True, f"desktop HTTP self-check ({label}) failed: {json.dumps(res, ensure_ascii=False)}"
+        assert res.get("tool_count") == 12, f"self-check tool_count != 12: {res.get('tool_count')}"
+        assert "memtrace-personal-desktop" in str(res.get("command", "")), (
+            f"self-check command does not point to desktop binary: {res.get('command')}"
+        )
+        out[label] = {
+            "ok": True,
+            "tool_count": res["tool_count"],
+            "elapsed_ms": res.get("elapsed_ms"),
+            "command": res.get("command"),
+        }
+    return out
 
 
 def main() -> int:
@@ -256,6 +319,11 @@ def main() -> int:
         print(f"[gui-smoke] episode persisted after WebView typing + Ctrl+Enter: {typed_saved} (episodes in DB: {len(contents)})")
         assert typed_saved, f"typed memory not found in SQLite; desktop log tail:\n{log_path.read_text(errors='replace')[-2000:]}"
 
+        # Exercise the exact HTTP backend behind the UI "一键测试本机 stdio 挂载" button while the
+        # GUI holds the database open; it spawns current_exe with `mcp --stdio` on the same data dir.
+        self_check_res = run_desktop_http_self_check(port, data_dir)
+        print(f"[gui-smoke] running-GUI HTTP stdio self-check passed: {json.dumps(self_check_res, ensure_ascii=False)}")
+
         # Second launch with the same data directory must trigger single-instance and exit without duplicating windows.
         p2 = subprocess.Popen([str(bin_path), "--data-dir", str(data_dir)], env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -306,6 +374,7 @@ def main() -> int:
             "status": "ok",
             "window_title": wname,
             "webview_pairing_and_typing_persisted": True,
+            "http_stdio_self_check_while_gui_running": self_check_res,
             "single_instance_second_exit_code": p2_rc,
             "graceful_close_exit_code": rc,
             "wal_size_after_shutdown": wal_size,

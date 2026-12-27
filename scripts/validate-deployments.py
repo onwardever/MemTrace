@@ -307,6 +307,10 @@ def main():
     rel_bundle_py = pathlib.Path("scripts/personal-release-bundle.py").read_text(encoding="utf-8")
     assert '"/tools/" in norm' in rel_bundle_py and 'low.startswith("linuxdeploy")' in rel_bundle_py, "release bundle pack must exclude Tauri linuxdeploy/AppRun tool binaries under bundle tools dir"
     assert "dest_name = f" in rel_bundle_py and "'.tar.gz'" in rel_bundle_py.split("dest_name = f")[1].splitlines()[0], "portable Linux/macOS release binaries must be packaged as .tar.gz to preserve executable bit"
+    assert "bdir.rglob(" not in rel_bundle_py and '".gz"' not in rel_bundle_py and "BUNDLE_SPECS[args.plat]" in rel_bundle_py, "release bundle pack must not recursively rglob, match arbitrary .gz staging archives, or mix other OS bundle subdirs"
+    assert "x11-utils" in pr_rel, "Linux Tauri job must install x11-utils for xwininfo used by GUI smoke"
+    assert 'personal-stdio-smoke.py --bin "target/release/memtrace-personal-desktop' in pr_rel, "tauri-desktop matrix must smoke-test desktop binary itself as headless CLI/MCP stdio provider"
+    assert "looks_like_cli_args" in pathlib.Path("desktop/src-tauri/src/main.rs").read_text(encoding="utf-8"), "desktop main.rs must dispatch CLI args headlessly before starting Tauri GUI"
     print("cargo-deny/parquet security pins, Patroni native env, online HNSW guards, script AST and CI YAML checks OK")
 
     assert pathlib.Path("Dockerfile").exists()

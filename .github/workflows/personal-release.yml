@@ -137,7 +137,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf \
-            xvfb xauth xdotool scrot fonts-noto-cjk dbus-x11
+            xvfb xauth xdotool scrot x11-utils fonts-noto-cjk dbus-x11
 
       - name: Setup Node for embedded Personal UI
         uses: actions/setup-node@v4
@@ -171,6 +171,12 @@ jobs:
           set -euo pipefail
           cd desktop
           npx --yes --package @tauri-apps/cli@2.13.1 -- tauri build --bundles "${{ matrix.bundles }}" -- --locked
+
+      - name: Smoke test desktop binary as headless CLI and MCP stdio provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/personal-stdio-smoke.py --bin "target/release/memtrace-personal-desktop${{ matrix.ext }}"
 
       - name: Package Tauri bundles (smoke CLI without duplicating portable artifact) and checksum
         shell: bash
@@ -247,10 +253,11 @@ jobs:
             ### 2. 当前构建签名状态
             当前发布构建**未配置代码签名证书与 Apple 公证**（如果未来配置了签名与公证，会在本节明确更新）。系统出现首次运行提示时的常规放行步骤如下：
 
-            - **Windows（SmartScreen 蓝色提示）**：若核对 SHA-256 无误，点击「更多信息」，再点击「仍要运行」。单文件便携版可直接双击 `memtrace-personal-...-windows-x64.exe` 后在命令行执行 `serve`（或从终端运行 `memtrace-personal-...-windows-x64.exe serve`），桌面安装版运行 NSIS `-setup.exe` 后从开始菜单启动 `MemTrace Personal`。
+            - **Windows（SmartScreen 蓝色提示）**：若核对 SHA-256 无误，点击「更多信息」，再点击「仍要运行」。单文件便携版 `memtrace-personal-...-windows-x64.exe` 直接双击即默认启动本地服务并自动打开浏览器界面；桌面安装版运行 NSIS `-setup.exe` 后从开始菜单启动 `MemTrace Personal`。
             - **macOS（提示无法验证开发者）**：若核对 SHA-256 无误，首次使用可在 Finder 中右键点击 App 选择「打开」，或在「系统设置 → 隐私与安全性」中找到对应提示点击「仍要打开」。也可只对下载的单个 App 执行 `xattr -dr com.apple.quarantine /path/to/MemTrace\ Personal.app`（仅移除该 App 的隔离属性，无需修改全局安全设置）。
+            - **Linux / macOS 便携 `.tar.gz` 包**：先执行 `tar -xzf memtrace-personal-<版本>-<平台>-<架构>.tar.gz` 解压出 `memtrace-personal`（归档内已保留 `0755` 可执行权限），直接运行 `./memtrace-personal`（无参默认启动本地服务并打开浏览器界面）或 `./memtrace-personal mcp --stdio`。
 
             ### 3. 个人版与团队版 Server 的关系
-            - `memtrace-personal`（单文件二进制）：免 Docker、免 PostgreSQL、免 Token（stdio MCP），内嵌本地 Web 管理界面（`serve` 启动并打印一次性 `#t=` 配对链接），支持 `.mtrace` 双向导入导出与 SQLite 在线快照。
-            - `MemTrace Personal` 桌面应用（Tauri 薄壳）：与单文件版使用同一内核、同一数据目录与同一套回环安全配对，关闭窗口自动完成 WAL checkpoint 后退出，不留后台驻留进程。
+            - `memtrace-personal`（便携二进制）：免 Docker、免 PostgreSQL、免 Token（stdio MCP），内嵌本地 Web 管理界面（无参或 `serve` 启动并打印一次性 `#t=` 配对链接），支持 `.mtrace` 双向导入导出与 SQLite 在线快照。
+            - `MemTrace Personal` 桌面应用（Tauri 薄壳）：与单文件版使用同一内核、同一数据目录与同一套回环安全配对，本地库内嵌在桌面进程内（双击图标只开窗口，不另起外部库进程）。桌面二进制同时是双模程序：带 `mcp --stdio` 等子命令时作为纯后台 MCP/CLI 运行，因此界面「挂给本机 AI」生成与自检的配置直接指向桌面程序本身，可与开着的桌面窗口共享同一记忆库。关闭窗口自动完成 WAL checkpoint 后退出，不留后台驻留进程。
             - 运维、备份恢复与跨产品迁移详见仓库 `docs/personal-edition/operations-and-recovery.md`。

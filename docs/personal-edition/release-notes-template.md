@@ -49,7 +49,7 @@
 - **Windows SmartScreen（蓝色提示窗口）**：
   1. 点击「**更多信息**」；
   2. 再点击「**仍要运行**」。
-  - 便携版 `.exe` 请在终端运行 `.\memtrace-personal-<ver>-windows-x64.exe serve`（无子命令时程序只打印 Clap Usage 用法提示并以非零退出码结束，不会自动打开界面；双击桌面窗口请用 NSIS 桌面安装版）。
+  - 便携版 `.exe` 直接双击即可默认启动本地服务并自动打开浏览器界面（也可在终端运行 `.\memtrace-personal-<ver>-windows-x64.exe serve`，或加 `mcp --stdio` 等子命令作纯后台运行）；桌面窗口请使用 NSIS `-setup.exe` 安装版。
 - **macOS Gatekeeper（提示无法验证开发者）**：
   1. 在 Finder 中找到下载的 App，按住 Control 点击（或右键点击）选择「**打开**」，在弹窗中再次点击「打开」；或
   2. 打开「系统设置 → 隐私与安全性」，向下滚动到安全性提示区域，点击「**仍要打开**」；
@@ -57,12 +57,14 @@
      ```bash
      xattr -dr com.apple.quarantine "/Applications/MemTrace Personal.app"
      ```
-- **Linux / macOS 便携 `.tar.gz` 包**：`tar -xzf memtrace-personal-<ver>-<plat>-<arch>.tar.gz` 解压出 `memtrace-personal`（归档内已保存 `0755` 权限），直接 `./memtrace-personal serve` 即可运行。
+- **Linux / macOS 便携 `.tar.gz` 包**：`tar -xzf memtrace-personal-<ver>-<plat>-<arch>.tar.gz` 解压出 `memtrace-personal`（归档内已保存 `0755` 权限），直接 `./memtrace-personal`（无参默认启动本地服务并打开浏览器）或 `./memtrace-personal serve` 即可运行。
+- **桌面版双模（合二为一）**：桌面程序本地库内嵌于进程内，双击只开窗口、不闪 shell；其可执行文件本身同时支持 `mcp --stdio` 等子命令（此时纯后台运行、不开窗口），「挂给本机 AI」生成/自检的配置直接指向桌面程序自身，桌面窗口开着也能被本机 AI 同时挂载读写。
 
 ### 4. 快速开始（单文件便携版）
 
 ```bash
 # 1. 启动本地个人界面（只绑 127.0.0.1；终端 stderr 会打印一次性 #t= 配对链接并自动打开浏览器）
+#    不带子命令直接运行 memtrace-personal 默认等价于 serve
 memtrace-personal serve
 
 # 2. 另一个窗口需要新配对链接时（10 分钟一次性有效，不复制 server_token 到剪贴板）：
