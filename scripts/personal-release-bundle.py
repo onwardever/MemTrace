@@ -134,6 +134,8 @@ def main() -> int:
                     if not cand.is_file() or ".app/" in norm:
                         continue
                     low = cand.name.lower()
+                    if "/tools/" in norm or low.startswith("linuxdeploy") or low.startswith("apprun"):
+                        continue
                     keep = any(low.endswith(e) for e in BUNDLE_EXTS) or low.endswith(".app.tar.gz") or low.endswith(".dmg")
                     if not keep:
                         continue

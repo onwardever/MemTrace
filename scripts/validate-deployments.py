@@ -304,6 +304,8 @@ def main():
     pr_rel = pathlib.Path(".github/workflows/personal-release.yml").read_text(encoding="utf-8")
     assert "--package @tauri-apps/cli@2.13.1 -- tauri build" in pr_rel, "Tauri CLI build must use explicit --package ... -- tauri syntax to avoid npm npx subcommand parsing ambiguity"
     assert "tag_name: ${{ inputs.release_tag || github.ref_name }}" in pr_rel, "action-gh-release must specify tag_name for manual workflow_dispatch publishing"
+    rel_bundle_py = pathlib.Path("scripts/personal-release-bundle.py").read_text(encoding="utf-8")
+    assert '"/tools/" in norm' in rel_bundle_py and 'low.startswith("linuxdeploy")' in rel_bundle_py, "release bundle pack must exclude Tauri linuxdeploy/AppRun tool binaries under bundle tools dir"
     print("cargo-deny/parquet security pins, Patroni native env, online HNSW guards, script AST and CI YAML checks OK")
 
     assert pathlib.Path("Dockerfile").exists()
