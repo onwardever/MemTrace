@@ -1,7 +1,9 @@
 [workspace]
 resolver = "2"
+exclude = ["crates/memtrace-personal", "desktop/src-tauri"]
 members = [
     "crates/memtrace-core",
+    "crates/memtrace-bundle",
     "crates/memtrace-store",
     "crates/memtrace-mtrace",
     "crates/memtrace-server",
@@ -71,7 +73,7 @@ moka = { version = "0.12", features = ["sync"] }
 regex = "1"
 tar = "0.4"
 zstd = "0.13"
-parquet = { version = "57.3.3", default-features = false }
+parquet = { version = "57.3.3", default-features = false, features = ["zstd"] }
 age = { version = "0.10", default-features = false }
 clap = { version = "4", features = ["derive", "env"] }
 tracing = "0.1"
@@ -82,6 +84,7 @@ proptest = "1"
 tempfile = "3"
 
 memtrace-core = { version = "0.1.0", path = "crates/memtrace-core" }
+memtrace-bundle = { version = "0.1.0", path = "crates/memtrace-bundle" }
 memtrace-store = { version = "0.1.0", path = "crates/memtrace-store" }
 memtrace-mtrace = { version = "0.1.0", path = "crates/memtrace-mtrace" }
 

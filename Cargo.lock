@@ -2036,6 +2036,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "memtrace-bundle"
+version = "0.1.0"
+dependencies = [
+ "age",
+ "bytes",
+ "chrono",
+ "memtrace-core",
+ "parquet",
+ "serde",
+ "serde_json",
+ "tar",
+ "tempfile",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
 name = "memtrace-core"
 version = "0.1.0"
 dependencies = [
@@ -2068,6 +2085,8 @@ dependencies = [
  "chrono",
  "ed25519-dalek",
  "hex",
+ "hmac 0.12.1",
+ "memtrace-bundle",
  "memtrace-core",
  "memtrace-store",
  "parquet",
@@ -2137,6 +2156,7 @@ dependencies = [
  "chacha20poly1305",
  "chrono",
  "hmac 0.12.1",
+ "memtrace-bundle",
  "memtrace-core",
  "moka",
  "proptest",
@@ -2387,6 +2407,7 @@ dependencies = [
  "seq-macro",
  "thrift",
  "twox-hash",
+ "zstd",
 ]
 
 [[package]]

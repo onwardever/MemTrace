@@ -1,0 +1,10 @@
+{
+  "identifier": "default",
+  "description": "Minimal capabilities: the main window loads only our loopback HTTP origin and requires no shell or filesystem plugin permissions.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default"
+  ]
+}

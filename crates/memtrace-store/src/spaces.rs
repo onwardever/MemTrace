@@ -11,22 +11,7 @@ use crate::authz::AuthContext;
 use crate::engine::Engine;
 use crate::error::{StoreError, SResult};
 
-pub fn default_predicates() -> Vec<(&'static str, &'static str, &'static str, Vec<&'static str>, &'static str)> {
-    vec![
-        ("lives_in", "entity", "one_per_scope", vec![], "prefer_subject_statement"),
-        ("preferred_editor", "entity", "one_per_scope", vec!["environment"], "prefer_subject_statement"),
-        ("uses_language", "entity", "many", vec![], "prefer_subject_statement"),
-        ("likes", "string", "many", vec![], "prefer_subject_statement"),
-        ("dislikes", "string", "many", vec![], "prefer_subject_statement"),
-        ("allergic_to", "string", "many", vec![], "prefer_subject_statement"),
-        ("allergy_note", "string", "many", vec![], "prefer_subject_statement"),
-        ("works_at", "string", "one_per_scope", vec![], "prefer_authoritative_source"),
-        ("employed_by", "string", "one_per_scope", vec![], "prefer_authoritative_source"),
-        ("job_title", "string", "one_per_scope", vec![], "prefer_authoritative_source"),
-        ("nickname", "string", "many", vec![], "prefer_subject_statement"),
-        ("lives_in_city", "string", "one_per_scope", vec![], "prefer_subject_statement"),
-    ]
-}
+pub use memtrace_core::procedure::default_predicates;
 
 impl Engine {
     pub async fn create_space(&self, auth: &AuthContext, space_kind: &str, policy_config: &Value) -> SResult<Value> {
@@ -35,50 +20,13 @@ impl Engine {
         let space_id = Uuid::now_v7();
         let branch_id = Uuid::now_v7();
         let commit_id = Uuid::now_v7();
+        let placement_shard_group = policy_config.get("placement_shard_group").and_then(Value::as_i64).unwrap_or(0).max(0) as i32;
 
         let mut tx = self.store.admin_pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO spaces (tenant_id, space_id, owner_principal_id, space_kind, default_branch_id, policy_config, change_seq)
-             VALUES ($1, $2, $3, $4, NULL, $5, 1)",
-        )
-        .bind(tenant_id)
-        .bind(space_id)
-        .bind(&auth.principal_id)
-        .bind(space_kind)
-        .bind(policy_config)
-        .execute(&mut *tx)
-        .await?;
-
-        sqlx::query("INSERT INTO space_routing (tenant_id, space_id, write_epoch, state, region_epoch) VALUES ($1, $2, 1, 'active', 1)")
-            .bind(tenant_id)
-            .bind(space_id)
-            .execute(&mut *tx)
-            .await?;
-
-        sqlx::query(
-            "INSERT INTO branches (tenant_id, space_id, branch_id, name, head_local_seq, head_commit_id, last_commit_at, status)
-             VALUES ($1, $2, $3, 'main', 1, $4, clock_timestamp(), 'active')",
-        )
-        .bind(tenant_id)
-        .bind(space_id)
-        .bind(branch_id)
-        .bind(commit_id)
-        .execute(&mut *tx)
-        .await?;
-
-        sqlx::query("UPDATE spaces SET default_branch_id = $3 WHERE tenant_id = $1 AND space_id = $2")
-            .bind(tenant_id)
-            .bind(space_id)
-            .bind(branch_id)
-            .execute(&mut *tx)
-            .await?;
-
-        sqlx::query("INSERT INTO branch_lineage (tenant_id, space_id, branch_id, ancestor_branch_id, ancestor_asof_local_seq, depth) VALUES ($1, $2, $3, $3, NULL, 0)")
-            .bind(tenant_id)
-            .bind(space_id)
-            .bind(branch_id)
-            .execute(&mut *tx)
-            .await?;
+        insert_space_core_rows_tx(
+            &mut tx, tenant_id, space_id, branch_id, commit_id,
+            &auth.principal_id, &auth.agent_id, space_kind, policy_config, placement_shard_group,
+        ).await?;
 
         for s in ScopeName::all() {
             sqlx::query("INSERT INTO space_grants (tenant_id, space_id, principal_id, scope_name) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING")
@@ -90,39 +38,19 @@ impl Engine {
                 .await?;
         }
 
-        let now = chrono::Utc::now();
-        let batch_hash = sha_tag(format!("init:{space_id}:{branch_id}").as_bytes());
-        sqlx::query(
-            "INSERT INTO space_commits (tenant_id, space_id, commit_id, branch_id, local_seq, space_seq, parent_commit_id, committed_at, author_principal_id, actor_agent_id, reason, policy_version, prev_hash, batch_hash)
-             VALUES ($1, $2, $3, $4, 1, 1, NULL, $5, $6, $7, 'space init', '1', NULL, $8)",
-        )
-        .bind(tenant_id)
-        .bind(space_id)
-        .bind(commit_id)
-        .bind(branch_id)
-        .bind(now)
-        .bind(&auth.principal_id)
-        .bind(&auth.agent_id)
-        .bind(&batch_hash)
-        .execute(&mut *tx)
-        .await?;
-
-        sqlx::query(
-            "INSERT INTO change_log (tenant_id, space_id, space_seq, branch_id, commit_id, op_kind, payload_ref)
-             VALUES ($1, $2, 1, $3, $4, 'space.create', $5)",
-        )
-        .bind(tenant_id)
-        .bind(space_id)
-        .bind(branch_id)
-        .bind(commit_id)
-        .bind(json!({"space_kind": space_kind}))
-        .execute(&mut *tx)
-        .await?;
-
         tx.commit().await?;
 
         let self_auth = auth.clone();
-        self.store.run_in_tenant_tx(&self_auth, |mut tx| {
+        let (target_pools, is_local) = self.store.resolve_space_pool_set(space_id).await?;
+        if !is_local {
+            let mut stx = target_pools.admin_pool.begin().await?;
+            insert_space_core_rows_tx(
+                &mut stx, tenant_id, space_id, branch_id, commit_id,
+                &auth.principal_id, &auth.agent_id, space_kind, policy_config, placement_shard_group,
+            ).await?;
+            stx.commit().await?;
+        }
+        self.store.run_space_tx(space_id, &self_auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -275,7 +203,8 @@ Box::pin(async move {
 
     pub async fn resolve_or_create_entity_by_name(&self, conn: &mut PgConnection, space_id: Uuid, name: &str, entity_type: &str) -> SResult<Uuid> {
         let clean_name = name.trim().trim_matches(|c: char| c == '，' || c == '。' || c == ',' || c == '.' || c == '"' || c == '\'').to_string();
-        let cache_key = format!("{space_id}:{clean_name}");
+        let norm_lower = clean_name.to_lowercase();
+        let cache_key = format!("{space_id}:{norm_lower}");
         if let Some(cached) = self.entity_cache.get(&cache_key) {
             if let Some(id_str) = cached.get("entity_id").and_then(Value::as_str) {
                 if let Ok(id) = Uuid::parse_str(id_str) {
@@ -283,8 +212,13 @@ Box::pin(async move {
                 }
             }
         }
+        let lock_key = format!("memtrace-entity:{space_id}:{norm_lower}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(&lock_key)
+            .execute(&mut *conn)
+            .await?;
         let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT entity_id FROM entities WHERE space_id=$1 AND lower(canonical_name)=lower($2) ORDER BY created_at ASC LIMIT 1",
+            "SELECT entity_id FROM entities WHERE space_id=$1 AND lower(canonical_name)=lower($2) AND merged_into_entity_id IS NULL ORDER BY created_at ASC LIMIT 1",
         )
         .bind(space_id)
         .bind(&clean_name)
@@ -305,7 +239,6 @@ Box::pin(async move {
         .bind(&norm_alias)
         .execute(&mut *conn)
         .await?;
-        self.entity_cache.insert(cache_key, json!({"entity_id": id.to_string()}));
         Ok(id)
     }
 
@@ -370,4 +303,57 @@ pub fn normalize_entity_type_str(raw: &str) -> String {
     let f = it.next().unwrap_or('E').to_ascii_uppercase();
     let r: String = it.collect();
     format!("{f}{r}").chars().take(64).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn insert_space_core_rows_tx(
+    conn: &mut sqlx::PgConnection,
+    tenant_id: Uuid,
+    space_id: Uuid,
+    branch_id: Uuid,
+    commit_id: Uuid,
+    principal_id: &str,
+    agent_id: &str,
+    space_kind: &str,
+    policy_config: &Value,
+    placement_shard_group: i32,
+) -> SResult<()> {
+    sqlx::query(
+        "INSERT INTO spaces (tenant_id, space_id, owner_principal_id, space_kind, default_branch_id, policy_config, change_seq, placement_shard_group)
+         VALUES ($1, $2, $3, $4, NULL, $5, 1, $6) ON CONFLICT (tenant_id, space_id) DO NOTHING",
+    )
+    .bind(tenant_id).bind(space_id).bind(principal_id).bind(space_kind).bind(policy_config).bind(placement_shard_group)
+    .execute(&mut *conn).await?;
+
+    sqlx::query("INSERT INTO space_routing (tenant_id, space_id, write_epoch, state, region_epoch) VALUES ($1, $2, 1, 'active', 1) ON CONFLICT (tenant_id, space_id) DO NOTHING")
+        .bind(tenant_id).bind(space_id).execute(&mut *conn).await?;
+
+    sqlx::query(
+        "INSERT INTO branches (tenant_id, space_id, branch_id, name, head_local_seq, head_commit_id, last_commit_at, status)
+         VALUES ($1, $2, $3, 'main', 1, $4, clock_timestamp(), 'active') ON CONFLICT (tenant_id, space_id, branch_id) DO NOTHING",
+    )
+    .bind(tenant_id).bind(space_id).bind(branch_id).bind(commit_id).execute(&mut *conn).await?;
+
+    sqlx::query("UPDATE spaces SET default_branch_id = $3 WHERE tenant_id = $1 AND space_id = $2 AND default_branch_id IS NULL")
+        .bind(tenant_id).bind(space_id).bind(branch_id).execute(&mut *conn).await?;
+
+    sqlx::query("INSERT INTO branch_lineage (tenant_id, space_id, branch_id, ancestor_branch_id, ancestor_asof_local_seq, depth) VALUES ($1, $2, $3, $3, NULL, 0) ON CONFLICT DO NOTHING")
+        .bind(tenant_id).bind(space_id).bind(branch_id).execute(&mut *conn).await?;
+
+    let now = chrono::Utc::now();
+    let batch_hash = sha_tag(format!("init:{space_id}:{branch_id}").as_bytes());
+    sqlx::query(
+        "INSERT INTO space_commits (tenant_id, space_id, commit_id, branch_id, local_seq, space_seq, parent_commit_id, committed_at, author_principal_id, actor_agent_id, reason, policy_version, prev_hash, batch_hash)
+         VALUES ($1, $2, $3, $4, 1, 1, NULL, $5, $6, $7, 'space init', '1', NULL, $8) ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant_id).bind(space_id).bind(commit_id).bind(branch_id).bind(now).bind(principal_id).bind(agent_id).bind(&batch_hash)
+    .execute(&mut *conn).await?;
+
+    sqlx::query(
+        "INSERT INTO change_log (tenant_id, space_id, space_seq, branch_id, commit_id, op_kind, payload_ref)
+         VALUES ($1, $2, 1, $3, $4, 'space.create', $5) ON CONFLICT DO NOTHING",
+    )
+    .bind(tenant_id).bind(space_id).bind(branch_id).bind(commit_id).bind(json!({"space_kind": space_kind}))
+    .execute(&mut *conn).await?;
+    Ok(())
 }

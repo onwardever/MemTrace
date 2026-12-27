@@ -1,0 +1,121 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: memtrace-bootstrap
+  labels:
+    app: memtrace-bootstrap
+spec:
+  backoffLimit: 6
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: memtrace-bootstrap
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      initContainers:
+      - name: migrate-databases
+        image: memtrace/server:0.1.0
+        command: ["/bin/sh", "-ec"]
+        args:
+        - |
+          for DB_URL in \
+            "postgresql://postgres:$$SUPER_DB_PASSWORD@memtrace-meta-rw:5432/memtrace_meta" \
+            "postgresql://postgres:$$SUPER_DB_PASSWORD@memtrace-shard-0-rw:5432/memtrace_s0" \
+            "postgresql://postgres:$$SUPER_DB_PASSWORD@memtrace-shard-1-rw:5432/memtrace_s1" \
+            "postgresql://postgres:$$SUPER_DB_PASSWORD@memtrace-shard-2-rw:5432/memtrace_s2" \
+            "postgresql://postgres:$$SUPER_DB_PASSWORD@memtrace-shard-3-rw:5432/memtrace_s3"; do
+            ok=''
+            for i in $$(seq 1 60); do
+              if /usr/local/bin/memtrace migrate --database-url "$$DB_URL" >/tmp/memtrace_migrate.log 2>&1; then
+                ok=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$$ok" != "1" ]; then
+              cat /tmp/memtrace_migrate.log >&2 || true
+              exit 1
+            fi
+          done
+        env:
+        - name: SUPER_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-superuser
+              key: password
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 10001
+      containers:
+      - name: seed-roles-and-shards
+        image: memtrace/pg-cnpg:18
+        command: ["/bin/sh", "-ec"]
+        args:
+        - |
+          for PAIR in memtrace-meta-rw:memtrace_meta memtrace-shard-0-rw:memtrace_s0 memtrace-shard-1-rw:memtrace_s1 memtrace-shard-2-rw:memtrace_s2 memtrace-shard-3-rw:memtrace_s3; do
+            H="$${PAIR%%:*}"
+            DB="$${PAIR#*:}"
+            ready=''
+            for n in $$(seq 1 60); do
+              if psql -h "$$H" -U postgres -d "$$DB" -tAc "SELECT 1" >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$$ready" != "1" ]; then
+              echo "postgres not ready on $$H database $$DB after retries" >&2
+              exit 1
+            fi
+            psql -h "$$H" -U postgres -d "$$DB" -v ON_ERROR_STOP=1 -c "GRANT CONNECT ON DATABASE \"$$DB\" TO memtrace_service"
+            psql -h "$$H" -U postgres -d postgres -v ON_ERROR_STOP=1 -v svc_pw="$$SERVICE_DB_PASSWORD" <<'ROLESQL'
+          ALTER ROLE memtrace_service WITH LOGIN PASSWORD :'svc_pw';
+          GRANT memtrace_app TO memtrace_service;
+          GRANT pg_read_all_settings TO memtrace_service;
+          ROLESQL
+          done
+
+          psql -h memtrace-meta-rw -U postgres -d memtrace_meta -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO shard_groups (group_id, rw_host, rw_port, ro_host, ro_port, az, state, database_name, app_database_url)
+          VALUES
+            (1, 'memtrace-meta-rw', 5432, 'memtrace-meta-ro', 5432, 'az-meta', 'active', 'memtrace_meta', NULL),
+            (2, 'memtrace-shard-0-rw', 5432, 'memtrace-shard-0-ro', 5432, 'az-1', 'active', 'memtrace_s0', NULL),
+            (3, 'memtrace-shard-1-rw', 5432, 'memtrace-shard-1-ro', 5432, 'az-2', 'active', 'memtrace_s1', NULL),
+            (4, 'memtrace-shard-2-rw', 5432, 'memtrace-shard-2-ro', 5432, 'az-3', 'active', 'memtrace_s2', NULL),
+            (5, 'memtrace-shard-3-rw', 5432, 'memtrace-shard-3-ro', 5432, 'az-1', 'active', 'memtrace_s3', NULL)
+          ON CONFLICT (group_id) DO UPDATE
+            SET rw_host=EXCLUDED.rw_host, rw_port=EXCLUDED.rw_port, ro_host=EXCLUDED.ro_host, ro_port=EXCLUDED.ro_port,
+                database_name=EXCLUDED.database_name, state='active';
+
+          INSERT INTO shard_map (tenant_id, placement_shard_group, shard_group_id, write_epoch, state)
+          VALUES
+            ('00000000-0000-0000-0000-000000000001', 0, 1, 1, 'active'),
+            ('00000000-0000-0000-0000-000000000001', 1, 2, 1, 'active'),
+            ('00000000-0000-0000-0000-000000000001', 2, 3, 1, 'active'),
+            ('00000000-0000-0000-0000-000000000001', 3, 4, 1, 'active'),
+            ('00000000-0000-0000-0000-000000000001', 4, 5, 1, 'active')
+          ON CONFLICT (tenant_id, placement_shard_group) DO UPDATE
+            SET shard_group_id=EXCLUDED.shard_group_id, state='active';
+          SQL
+        env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-superuser
+              key: password
+        - name: SERVICE_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: password
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          runAsUser: 26
+          runAsGroup: 26

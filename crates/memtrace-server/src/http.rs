@@ -58,24 +58,36 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/tools/{tool_name}", post(rest_tool))
         .route("/v1/spaces", get(rest_list_spaces).post(rest_create_space))
         .route("/v1/spaces/{space_id}/grants", post(rest_grant_space))
+        .route("/v1/spaces/{space_id}/rebalance", post(rest_rebalance_space))
         .route("/v1/context-blocks", get(rest_list_blocks).put(rest_upsert_block))
         .route("/v1/worker/run", post(rest_run_worker))
         .route("/v1/routing/{space_id}", get(rest_routing_info))
         .route("/v1/exports/{name}", get(rest_download_export))
+        .merge(crate::console_api::protected_routes(state.clone()))
         .with_state(state.clone())
         .layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
     let mcp_protected = mcp_routes.layer(middleware::from_fn_with_state(state.clone(), auth_middleware));
 
-    Router::new()
+    let mut root = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics_handler))
         .route("/.well-known/oauth-protected-resource", get(prm_handler))
         .route("/.well-known/oauth-protected-resource/{*rest}", get(prm_handler))
+        .route("/v1/console/public-config", get(crate::console_api::public_config))
         .merge(mcp_protected)
-        .merge(protected)
-        .with_state(state)
+        .merge(protected);
+
+    if state.cfg.console.enabled {
+        root = root.merge(crate::console_ui::routes());
+    }
+
+    let mut app = root.with_state(state.clone());
+    if let Some(cors) = crate::console_api::build_cors_layer(&state) {
+        app = app.layer(cors);
+    }
+    app
 }
 
 fn url_host(url: &str) -> Result<String, ()> {
@@ -159,7 +171,7 @@ async fn prm_handler(State(state): State<Arc<AppState>>) -> Response {
         .into_response()
 }
 
-fn map_store_error(state: &AppState, e: &StoreError) -> Response {
+pub(crate) fn map_store_error(state: &AppState, e: &StoreError) -> Response {
     let status = if e.is_protocol {
         StatusCode::BAD_REQUEST
     } else {
@@ -168,6 +180,7 @@ fn map_store_error(state: &AppState, e: &StoreError) -> Response {
             "MTX-NOT-FOUND" => StatusCode::NOT_FOUND,
             "MTX-VERSION-CONFLICT" | "MTX-IDEMPOTENCY-KEY-REUSED" => StatusCode::CONFLICT,
             "MTX-INTERNAL" => StatusCode::INTERNAL_SERVER_ERROR,
+            "MTX-DATABASE" if e.retryable => StatusCode::SERVICE_UNAVAILABLE,
             _ => {
                 if e.code.contains("CONFLICT") || e.code.contains("POLICY") {
                     StatusCode::CONFLICT
@@ -184,20 +197,25 @@ fn map_store_error(state: &AppState, e: &StoreError) -> Response {
             headers.insert(header::WWW_AUTHENTICATE, v);
         }
     }
+    if status == StatusCode::SERVICE_UNAVAILABLE && e.retryable {
+        headers.insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
+    }
     (
         status,
         headers,
         Json(json!({
             "error": e.code,
+            "code": e.code,
             "message": e.message,
             "public_message": e.public_message(),
+            "retryable": e.retryable,
             "latest": e.latest,
         })),
     )
         .into_response()
 }
 
-fn get_auth_from_extensions(ext: &axum::http::Extensions) -> Option<memtrace_store::AuthContext> {
+pub(crate) fn get_auth_from_extensions(ext: &axum::http::Extensions) -> Option<memtrace_store::AuthContext> {
     ext.get::<memtrace_store::AuthContext>().cloned()
 }
 
@@ -236,17 +254,48 @@ async fn rest_list_spaces(State(state): State<Arc<AppState>>, req: axum::extract
     };
     match state.engine.get_allowed_space_ids(&auth).await {
         Ok(ids) => {
-            let mut spaces = Vec::new();
-            for sid in ids {
-                if let Ok(Some(row)) = sqlx::query("SELECT to_jsonb(s.*) AS j FROM spaces s WHERE tenant_id=$1 AND space_id=$2")
-                    .bind(auth.tenant_id).bind(sid).fetch_optional(&state.store.admin_pool).await
-                {
-                    if let Ok(j) = row.try_get::<Value, _>("j") {
-                        spaces.push(j);
-                    }
-                }
+            if ids.is_empty() {
+                return (StatusCode::OK, Json(json!({"spaces": []}))).into_response();
             }
-            (StatusCode::OK, Json(json!({"spaces": spaces}))).into_response()
+            let rows = sqlx::query(
+                "SELECT space_id, tenant_id, owner_principal_id, space_kind, placement_shard_group, write_epoch, region_epoch, acl_epoch,
+                        change_seq, default_branch_id, ontology_version, policy_version, policy_config, last_commit_at, created_at
+                 FROM spaces WHERE tenant_id=$1 AND space_id = ANY($2::uuid[]) ORDER BY created_at ASC",
+            )
+            .bind(auth.tenant_id)
+            .bind(&ids)
+            .fetch_all(&state.store.admin_pool)
+            .await;
+            match rows {
+                Ok(rows) => {
+                    let spaces: Vec<Value> = rows
+                        .iter()
+                        .map(|r| {
+                            let last_commit_at: Option<chrono::DateTime<chrono::Utc>> = r.get("last_commit_at");
+                            let created_at: chrono::DateTime<chrono::Utc> = r.get("created_at");
+                            json!({
+                                "space_id": r.get::<uuid::Uuid, _>("space_id"),
+                                "tenant_id": r.get::<uuid::Uuid, _>("tenant_id"),
+                                "owner_principal_id": r.get::<String, _>("owner_principal_id"),
+                                "space_kind": r.get::<String, _>("space_kind"),
+                                "placement_shard_group": r.get::<i32, _>("placement_shard_group"),
+                                "write_epoch": r.get::<i64, _>("write_epoch"),
+                                "region_epoch": r.get::<i64, _>("region_epoch"),
+                                "acl_epoch": r.get::<i64, _>("acl_epoch"),
+                                "change_seq": r.get::<i64, _>("change_seq"),
+                                "default_branch_id": r.get::<Option<uuid::Uuid>, _>("default_branch_id"),
+                                "ontology_version": r.get::<String, _>("ontology_version"),
+                                "policy_version": r.get::<String, _>("policy_version"),
+                                "policy_config": r.get::<Value, _>("policy_config"),
+                                "last_commit_at": last_commit_at.map(|t| t.to_rfc3339()),
+                                "created_at": created_at.to_rfc3339(),
+                            })
+                        })
+                        .collect();
+                    (StatusCode::OK, Json(json!({"spaces": spaces}))).into_response()
+                }
+                Err(e) => map_store_error(&state, &memtrace_store::StoreError::from(e)),
+            }
         }
         Err(e) => map_store_error(&state, &e),
     }
@@ -278,6 +327,24 @@ async fn rest_create_space(State(state): State<Arc<AppState>>, req: axum::extrac
             }
             (StatusCode::CREATED, Json(v)).into_response()
         }
+        Err(e) => map_store_error(&state, &e),
+    }
+}
+
+async fn rest_rebalance_space(State(state): State<Arc<AppState>>, Path(space_id): Path<Uuid>, req: axum::extract::Request) -> Response {
+    let (auth_opt, body) = match read_json_body(req).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Some(auth) = auth_opt else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let target_gid = match body.get("target_shard_group_id").and_then(Value::as_i64) {
+        Some(n) if n >= i32::MIN as i64 && n <= i32::MAX as i64 => n as i32,
+        _ => return (StatusCode::BAD_REQUEST, Json(json!({"error": "target_shard_group_id integer required"}))).into_response(),
+    };
+    match state.engine.rebalance_space(&auth, space_id, target_gid).await {
+        Ok(v) => (StatusCode::OK, Json(v)).into_response(),
         Err(e) => map_store_error(&state, &e),
     }
 }
@@ -378,6 +445,10 @@ async fn rest_download_export(State(state): State<Arc<AppState>>, Path(name): Pa
     if !valid_chars || name.contains("..") || name.len() > 128 || !(name.ends_with(".mtrace") || name.ends_with(".tar") || name.ends_with(".zst")) {
         return (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid export file name"}))).into_response();
     }
+    if let Ok(Some(bytes)) = state.transfer.read_export_bytes_for_tenant(auth.tenant_id, &name).await {
+        let ct = if name.ends_with(".zst") { "application/zstd" } else { "application/x-tar" };
+        return ([(header::CONTENT_TYPE, ct)], bytes).into_response();
+    }
     let path = state.cfg.data_dir.join("blobs").join("exports").join(&name);
     let path = if path.exists() { path } else { state.cfg.data_dir.join("exports").join(&name) };
     match std::fs::read(&path) {
@@ -413,19 +484,47 @@ pub fn spawn_background_worker(state: Arc<AppState>, ct: CancellationToken) -> t
             tokio::select! {
                 _ = ct.cancelled() => break,
                 _ = interval.tick() => {
-                    let wid = format!("worker-{}", Uuid::now_v7().simple());
-                    match state.engine.process_jobs_once(&wid, 32).await {
-                        Ok(n) => {
-                            if n > 0 {
-                                state.metrics.worker_jobs_done.fetch_add(n as u64, Ordering::Relaxed);
+                    let wid_base = format!("worker-{}", Uuid::now_v7().simple());
+                    match state.store.list_all_shard_admin_pools().await {
+                        Ok(pools) => {
+                            for (label, pool) in pools {
+                                let wid = format!("{wid_base}@{label}");
+                                match state.engine.process_jobs_once_on_pool(&pool, &wid, 32).await {
+                                    Ok(n) => {
+                                        if n > 0 {
+                                            state.metrics.worker_jobs_done.fetch_add(n as u64, Ordering::Relaxed);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        state.metrics.worker_errors.fetch_add(1, Ordering::Relaxed);
+                                        tracing::warn!(pool = %label, code = %e.code, msg = %e.message, "background job processing error on shard pool");
+                                    }
+                                }
                             }
                         }
                         Err(e) => {
                             state.metrics.worker_errors.fetch_add(1, Ordering::Relaxed);
-                            tracing::warn!(code = %e.code, msg = %e.message, "background job processing error");
+                            tracing::warn!(code = %e.code, msg = %e.message, "failed to enumerate shard pools for background jobs");
                         }
                     }
                     if tick_no.is_multiple_of(cleanup_every_ticks) {
+                        let removed = memtrace_mtrace::s3_store::delete_expired_transfer_objects(state.store.clone()).await;
+                        if removed > 0 {
+                            tracing::debug!(count = removed, "deleted expired transfer objects from shared storage");
+                        }
+                        match state.engine.enqueue_periodic_consolidation().await {
+                            Ok(n) if n > 0 => tracing::info!(enqueued = n, "enqueued periodic consolidation jobs"),
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!(code = %e.code, msg = %e.message, "periodic consolidation enqueue failed"),
+                        }
+                        match state.engine.enqueue_profile_reembed_jobs().await {
+                            Ok(n) if n > 0 => tracing::info!(enqueued = n, "enqueued profile reembed jobs"),
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!(code = %e.code, msg = %e.message, "profile reembed enqueue failed"),
+                        }
+                        if let Err(e) = state.store.ensure_shard_databases_migrated().await {
+                            tracing::warn!(code = %e.code, msg = %e.message, "periodic shard migration check failed");
+                        }
                         match state.engine.cleanup_orphan_partial_hnsw_indexes().await {
                             Ok(removed) if !removed.is_empty() => {
                                 tracing::info!(count = removed.len(), "reclaimed orphan partial HNSW indexes");

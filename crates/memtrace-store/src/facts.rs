@@ -481,9 +481,10 @@ pub async fn write_fact_in_tx(
 
 impl Engine {
     pub async fn default_branch_of(&self, space_id: Uuid) -> SResult<Uuid> {
+        let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
         let id: Option<Uuid> = sqlx::query_scalar("SELECT default_branch_id FROM spaces WHERE space_id=$1")
             .bind(space_id)
-            .fetch_optional(&self.store.admin_pool)
+            .fetch_optional(&admin_pool)
             .await?
             .flatten();
         id.ok_or_else(|| StoreError::not_found(format!("space {space_id} not found")))
@@ -492,7 +493,7 @@ impl Engine {
     pub async fn resolve_branch_for_space(&self, auth: &AuthContext, space_id: Uuid, ref_name: Option<&str>, commit_id: Option<&str>) -> SResult<Uuid> {
         let cid = commit_id.and_then(|s| Uuid::parse_str(s).ok());
         let ref_owned = ref_name.map(str::to_string);
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             let ro = ref_owned.clone();
             
@@ -513,11 +514,12 @@ Box::pin(async move {
         if self.ensure_space_access(auth, space_id, ScopeName::Write).await.is_ok() {
             return Ok(());
         }
+        let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
         let owner: Option<String> = sqlx::query_scalar("SELECT owner_principal_id FROM branches WHERE tenant_id=$1 AND space_id=$2 AND branch_id=$3")
             .bind(auth.tenant_id)
             .bind(space_id)
             .bind(branch_id)
-            .fetch_optional(&self.store.admin_pool)
+            .fetch_optional(&admin_pool)
             .await?
             .flatten();
         if owner.as_deref() == Some(auth.principal_id.as_str()) {
@@ -753,7 +755,7 @@ Box::pin(async move {
             let scope_k_ep = scope_key.clone();
             let req_h_ep = req_hash.clone();
 
-            let mut final_out = self.store.run_in_tenant_tx(auth, move |mut tx| {
+            let mut final_out = self.store.run_space_tx(space_id, auth, move |mut tx| {
 
                 
                 
@@ -854,7 +856,7 @@ Box::pin(async move {
             let idem_k_f = idem_key.clone();
             let scope_k_f = scope_key.clone();
             let req_h_f = req_hash.clone();
-            let out = self.store.run_in_tenant_tx(auth, move |mut tx| {
+            let out = self.store.run_space_tx(space_id, auth, move |mut tx| {
 
                 
 Box::pin(async move {
@@ -910,7 +912,7 @@ Box::pin(async move {
         let idem_k_r = idem_key.clone();
         let scope_k_r = scope_key.clone();
         let req_h_r = req_hash.clone();
-        let out = self.store.run_in_tenant_tx(auth, move |mut tx| {
+        let out = self.store.run_space_tx(space_id, auth, move |mut tx| {
 
             
 Box::pin(async move {
@@ -1041,7 +1043,7 @@ async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key
         if target_kind == "episode" && mode == "erase" {
             let item_id = input.get("item_id").and_then(Value::as_str).ok_or_else(|| StoreError::invalid_params("item_id required for episode erase"))?;
             let ep_id = Uuid::parse_str(item_id).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
-            let out = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let out = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -1061,12 +1063,13 @@ Box::pin(async move {
     (tx, res)
 })
 }).await?;
+            let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
             sqlx::query("DELETE FROM embeddings_mp_default WHERE tenant_id=$1 AND space_id=$2 AND source_item_id=$3")
                 .bind(auth.tenant_id).bind(space_id).bind(ep_id)
-                .execute(&self.store.admin_pool).await?;
+                .execute(&admin_pool).await?;
             sqlx::query("UPDATE spaces SET acl_epoch=acl_epoch+1 WHERE tenant_id=$1 AND space_id=$2")
                 .bind(auth.tenant_id).bind(space_id)
-                .execute(&self.store.admin_pool).await?;
+                .execute(&admin_pool).await?;
             return Ok(out);
         }
 
@@ -1089,7 +1092,7 @@ Box::pin(async move {
             if new_status == "active" {
                 auth.require_scope(ScopeName::Policy)?;
             }
-            let out = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let out = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -1113,7 +1116,7 @@ Box::pin(async move {
         }
 
         // assertion target
-        let lookup = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let lookup = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1132,7 +1135,7 @@ Box::pin(async move {
         let assertion_id: Uuid = lrow.try_get("assertion_id")?;
 
         if mode == "invalidate" || mode == "restore" {
-            let out = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let out = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -1159,7 +1162,7 @@ Box::pin(async move {
 
         // mode == "correct" or "supersede" with replacement
         let repl = input.get("replacement").cloned().unwrap_or(json!({}));
-        let cur_facts = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let cur_facts = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1174,7 +1177,7 @@ Box::pin(async move {
 }).await.unwrap_or_default();
         let _ = cur_facts;
 
-        let cur_row = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let cur_row = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1204,7 +1207,7 @@ Box::pin(async move {
         let vecs = self.embedder.embed(std::slice::from_ref(&stmt)).await?;
         let pv = vecs.into_iter().next();
 
-        let out = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let out = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1234,7 +1237,7 @@ Box::pin(async move {
         let sess_sel: Option<String> = selector.get("session_id").and_then(Value::as_str).map(str::to_string);
         let is_restore = mode == "restore";
 
-        let out = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let out = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             let ss = sess_sel.clone();
             
@@ -1307,7 +1310,15 @@ Box::pin(async move {
     }
 
     pub async fn extract_episode_now(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid, episode_id: Uuid) -> SResult<usize> {
-        let row_info = self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.extract_episode_inner(auth, space_id, branch_id, episode_id, true).await
+    }
+
+    pub(crate) async fn extract_episode_for_job(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid, episode_id: Uuid) -> SResult<usize> {
+        self.extract_episode_inner(auth, space_id, branch_id, episode_id, false).await
+    }
+
+    async fn extract_episode_inner(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid, episode_id: Uuid, mark_jobs_done: bool) -> SResult<usize> {
+        let row_info = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1339,7 +1350,7 @@ Box::pin(async move {
 
         let cache_key = sha_tag(format!("{}|{}|{}", sha_tag(text.as_bytes()), self.llm.model_snapshot(), "schema-v2").as_bytes());
         let ck = cache_key.clone();
-        let cached_ct: Option<(Vec<u8>, Vec<u8>)> = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let cached_ct: Option<(Vec<u8>, Vec<u8>)> = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -1389,7 +1400,7 @@ Box::pin(async move {
                 let ck2 = cache_key.clone();
                 let nonce_v = nonce.to_vec();
                 let model_snap = self.llm.model_snapshot();
-                let _ = self.store.run_in_tenant_tx(auth, |mut tx| {
+                let _ = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                     
 Box::pin(async move {
@@ -1464,6 +1475,7 @@ Box::pin(async move {
             valid_from: DateTime<Utc>,
             valid_to: Option<DateTime<Utc>>,
             embed_label: String,
+            subject_text: Option<String>,
         }
 
         let mut cands: Vec<LlmCand> = Vec::new();
@@ -1496,17 +1508,24 @@ Box::pin(async move {
             let conf = p.get("confidence").and_then(Value::as_f64).unwrap_or(0.7).clamp(0.0, 1.0);
             let quote = p.get("quote").and_then(Value::as_str).filter(|q| !q.is_empty()).map(str::to_string);
             let embed_label = format!("{pred_id_c} {label}");
-            cands.push(LlmCand { pred: pred_id_c, scope, obj_value, label, quote, modality, polarity, conf, valid_from, valid_to, embed_label });
+            let subject_text = p.get("subject_text").and_then(Value::as_str)
+                .or_else(|| p.get("subject").and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.chars().count() <= 120)
+                .map(str::to_string);
+            cands.push(LlmCand { pred: pred_id_c, scope, obj_value, label, quote, modality, polarity, conf, valid_from, valid_to, embed_label, subject_text });
         }
 
         if cands.is_empty() {
-            self.store.run_in_tenant_tx(auth, |mut tx| {
-                Box::pin(async move {
-                    let res = sqlx::query("UPDATE jobs SET status='succeeded', updated_at=clock_timestamp() WHERE space_id=$1 AND kind='extract_episode' AND input->>'episode_id' = $2 AND status IN ('queued','leased','running')")
-                        .bind(space_id).bind(episode_id.to_string()).execute(&mut *tx).await.map(|_| ());
-                    (tx, res.map_err(StoreError::from))
-                })
-            }).await?;
+            if mark_jobs_done {
+                self.store.run_space_tx(space_id, auth, |mut tx| {
+                    Box::pin(async move {
+                        let r = sqlx::query("UPDATE jobs SET status='succeeded', updated_at=clock_timestamp() WHERE space_id=$1 AND kind='extract_episode' AND input->>'episode_id' = $2 AND status='queued'")
+                            .bind(space_id).bind(episode_id.to_string()).execute(&mut *tx).await.map(|_| ());
+                        (tx, r.map_err(StoreError::from))
+                    })
+                }).await?;
+            }
             return Ok(0);
         }
 
@@ -1530,19 +1549,19 @@ Box::pin(async move {
             } else {
                 (None, None, None)
             };
-            let stmt = format!("{experiencer_id} {pred_id_c} {label_str}");
+            let exp_name = cand.subject_text.clone().unwrap_or_else(|| experiencer_id.clone());
+            let stmt = format!("{exp_name} {pred_id_c} {label_str}");
             let pv = vecs.get(idx).cloned();
             let conf = cand.conf;
             let valid_from = cand.valid_from;
             let valid_to = cand.valid_to;
-            let exp_name = experiencer_id.clone();
             let time_precision = time_precision.clone();
             let modality = cand.modality.clone();
             let polarity = cand.polarity.clone();
             let trust_tier = trust_tier.clone();
             let source_kind = source_kind.clone();
 
-            let made_res = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let made_res = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -1582,22 +1601,15 @@ Box::pin(async move {
             tracing::warn!(space_id = %space_id, episode_id = %episode_id, skipped, written = count, "episode extraction skipped invalid or failed proposals");
         }
 
-        // Mark corresponding extract_episode jobs succeeded.
-        self.store.run_in_tenant_tx(auth, |mut tx| {
-
-            
+        if mark_jobs_done {
+            self.store.run_space_tx(space_id, auth, |mut tx| {
 Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
-
-                sqlx::query("UPDATE jobs SET status='succeeded', updated_at=clock_timestamp() WHERE space_id=$1 AND kind='extract_episode' AND input->>'episode_id' = $2 AND status IN ('queued','leased','running')")
-                    .bind(space_id).bind(episode_id.to_string()).execute(&mut *conn).await?;
-                Ok(())
-            
-    }).await;
-    (tx, res)
+    let res = sqlx::query("UPDATE jobs SET status='succeeded', updated_at=clock_timestamp() WHERE space_id=$1 AND kind='extract_episode' AND input->>'episode_id' = $2 AND status='queued'")
+        .bind(space_id).bind(episode_id.to_string()).execute(&mut *tx).await.map(|_| ());
+    (tx, res.map_err(StoreError::from))
 })
 }).await?;
+        }
 
         Ok(count)
     }

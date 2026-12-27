@@ -8,3 +8,10 @@ __pycache__/
 .env
 node_modules/
 data/
+# Frontend dependencies and build output
+node_modules/
+web/console/node_modules/
+web/console/dist/
+web/personal/dist/
+deploy/local-console.env
+deploy/local-console-tokens.json

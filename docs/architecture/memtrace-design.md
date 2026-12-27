@@ -1512,7 +1512,7 @@ secrets:
 
 适合不想用 Docker 的单台 Linux 服务器：
 
-- 安装与 PG 精确匹配的 OS 包扩展（`postgresql-18-pgvector`、`pg_textsearch` 对应包或源码装入 PG libdir）到本机 PostgreSQL；MemTrace 运行 `memtrace-gateway.service` 与 `memtrace-worker.service`（小规模也可用单个 `memtrace.service` `--mode all`）。
+- 安装与 PG 精确匹配的 OS 包扩展（`postgresql-18-pgvector`、`pg_textsearch` 对应包或源码装入 PG libdir）到本机 PostgreSQL；MemTrace 提供 `deploy/systemd/memtrace.service`（执行 `memtrace serve`，默认内嵌后台 worker）与 `deploy/systemd/memtrace-worker.service`（独立 `memtrace worker` 进程）。小规模部署只启用 `memtrace.service` 即可；独立 worker 部署建议 `memtrace serve --no-worker` 配合 `memtrace-worker.service`。CLI 支持全局参数 `--config <PATH>`（可放在子命令前后）与 `--database-url`，不提供 `--mode` 参数。
 - 非 root 专用用户 `memtrace` 运行，systemd 安全沙箱配置示例：
 
 ```ini
@@ -1525,10 +1525,11 @@ Wants=network-online.target
 Type=simple
 User=memtrace
 Group=memtrace
-EnvironmentFile=/etc/memtrace/env
-ExecStart=/usr/local/bin/memtrace serve --mode all --config /etc/memtrace/config.toml
+EnvironmentFile=/etc/memtrace/memtrace.env
+ExecStart=/usr/local/bin/memtrace serve --config /etc/memtrace/config.toml
 Restart=on-failure
 RestartSec=3
+# 不提供 ExecReload：二进制只处理 SIGTERM/SIGINT 优雅停机，未实现 SIGHUP 热重载
 LimitNOFILE=65536
 NoNewPrivileges=true
 PrivateTmp=true
@@ -1543,7 +1544,7 @@ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 WantedBy=multi-user.target
 ```
 
-密钥通过 `_FILE` 环境变量或 `LoadCredential=`（systemd credentials，挂载为只读内存文件）传入，不写进 `Environment=` 明文（避免 `systemctl show` 泄露）。
+密钥优先通过 `_FILE` 环境变量传入，避免在 `Environment=` 里写明文（`systemctl show` 可见环境变量）。当前支持 `DATABASE_URL_FILE`、`MEMTRACE_APP_DATABASE_URL_FILE`、`MEMTRACE_BEARER_TOKEN_FILE`、`MEMTRACE_SIGNING_KEY_FILE`（已内建）、`MEMTRACE_AGE_PASSPHRASE_FILE`。配合 systemd `LoadCredential=name:path` 时可设置 `Environment=DATABASE_URL_FILE=${CREDENTIALS_DIRECTORY}/name` 指向只读内存凭据文件。完整安装步骤（含 `install -m 0644` 权限、`EnvironmentFile` 0640 root:memtrace、无 `ExecReload` 说明）见 `deploy/systemd/README.md`。
 
 #### （3）本地 stdio 两种接法
 

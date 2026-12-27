@@ -34,6 +34,28 @@ pub struct JwtAuthConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
+pub struct ConsoleConfig {
+    pub enabled: bool,
+    pub static_dir: Option<PathBuf>,
+    pub cors_allowed_origins: Vec<String>,
+    pub oidc_public_client_id: Option<String>,
+    pub oidc_scopes: String,
+}
+
+impl Default for ConsoleConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            static_dir: None,
+            cors_allowed_origins: Vec::new(),
+            oidc_public_client_id: None,
+            oidc_scopes: "openid profile".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct MemTraceConfig {
     pub database_url: String,
     pub app_database_url: Option<String>,
@@ -51,6 +73,13 @@ pub struct MemTraceConfig {
     pub trusted_public_keys_pem: Vec<String>,
     pub allow_unsigned_import: bool,
     pub age_passphrase: Option<String>,
+    pub s3: Option<memtrace_core::s3::S3Config>,
+    pub transfer_allow_private_http: bool,
+    pub transfer_allowed_http_hosts: Vec<String>,
+    pub consolidate_interval_seconds: i64,
+    pub consolidate_min_new_changes: i64,
+    pub consolidate_auto_mode: String,
+    pub recall_candidate_pool_limit: i64,
     pub embedding_base_url: Option<String>,
     pub embedding_api_key: Option<String>,
     pub embedding_model: Option<String>,
@@ -69,6 +98,7 @@ pub struct MemTraceConfig {
     pub allowed_hosts_extra: Vec<String>,
     pub hnsw_ef_search: i32,
     pub max_partial_hnsw_indexes: i64,
+    pub console: ConsoleConfig,
 }
 
 impl Default for MemTraceConfig {
@@ -90,6 +120,13 @@ impl Default for MemTraceConfig {
             trusted_public_keys_pem: Vec::new(),
             allow_unsigned_import: false,
             age_passphrase: None,
+            s3: None,
+            transfer_allow_private_http: false,
+            transfer_allowed_http_hosts: Vec::new(),
+            consolidate_interval_seconds: 3600,
+            consolidate_min_new_changes: 10,
+            consolidate_auto_mode: "propose".into(),
+            recall_candidate_pool_limit: 5000,
             embedding_base_url: None,
             embedding_api_key: None,
             embedding_model: None,
@@ -108,6 +145,7 @@ impl Default for MemTraceConfig {
             allowed_hosts_extra: Vec::new(),
             hnsw_ef_search: 256,
             max_partial_hnsw_indexes: 256,
+            console: ConsoleConfig::default(),
         }
     }
 }
@@ -173,9 +211,93 @@ impl MemTraceConfig {
                 self.signing_private_key_file = Some(PathBuf::from(v));
             }
         }
+        if let Ok(v) = std::env::var("MEMTRACE_SIGNING_KEY_PEM") {
+            if v.contains("PRIVATE KEY") {
+                self.signing_private_key_pem = Some(v);
+            }
+        }
         if let Ok(v) = std::env::var("MEMTRACE_AGE_PASSPHRASE") {
             if !v.is_empty() {
                 self.age_passphrase = Some(v);
+            }
+        }
+
+        fn read_secret_file(var: &str) -> Option<String> {
+            if let Ok(p) = std::env::var(var) {
+                if !p.trim().is_empty() {
+                    match std::fs::read_to_string(&p) {
+                        Ok(s) => {
+                            let t = s.trim().to_string();
+                            if !t.is_empty() { return Some(t); }
+                        }
+                        Err(e) => tracing::warn!(var = %var, error = %e, "secret _FILE read failed"),
+                    }
+                }
+            }
+            None
+        }
+        if let Some(v) = read_secret_file("DATABASE_URL_FILE") {
+            self.database_url = v;
+        }
+        if let Some(v) = read_secret_file("MEMTRACE_APP_DATABASE_URL_FILE") {
+            self.app_database_url = Some(v);
+        }
+        if let Some(v) = read_secret_file("MEMTRACE_BEARER_TOKEN_FILE") {
+            self.local_bearer_token = Some(v);
+        }
+        if let Some(v) = read_secret_file("MEMTRACE_AGE_PASSPHRASE_FILE") {
+            self.age_passphrase = Some(v);
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLIDATE_INTERVAL_SECONDS") {
+            if let Ok(n) = v.trim().parse::<i64>() { self.consolidate_interval_seconds = n.clamp(0, 86_400 * 30); }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLIDATE_MIN_NEW_CHANGES") {
+            if let Ok(n) = v.trim().parse::<i64>() { self.consolidate_min_new_changes = n.clamp(1, 1_000_000); }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLIDATE_AUTO_MODE") {
+            let m = v.trim().to_lowercase();
+            if m == "propose" || m == "commit" { self.consolidate_auto_mode = m; }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_RECALL_CANDIDATE_POOL_LIMIT") {
+            if let Ok(n) = v.trim().parse::<i64>() { self.recall_candidate_pool_limit = n.clamp(1, 200_000); }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_TRANSFER_ALLOW_PRIVATE_HTTP") {
+            self.transfer_allow_private_http = matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "on");
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_TRANSFER_ALLOWED_HTTP_HOSTS") {
+            let hosts: Vec<String> = v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+            if !hosts.is_empty() {
+                self.transfer_allowed_http_hosts = hosts;
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_ALLOW_UNSIGNED_IMPORT") {
+            self.allow_unsigned_import = matches!(v.trim(), "1" | "true" | "TRUE" | "yes" | "on");
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_PINNED_SIGNER_KEY_IDS") {
+            let ids: Vec<String> = v.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+            if !ids.is_empty() {
+                self.pinned_signer_key_ids = ids;
+            }
+        }
+        for pem_source in [
+            std::env::var("MEMTRACE_TRUSTED_PUBLIC_KEYS_PEM").ok(),
+            std::env::var("MEMTRACE_TRUSTED_PUBLIC_KEYS_FILE").ok().and_then(|p| std::fs::read_to_string(p).ok()),
+        ].into_iter().flatten() {
+            for block in extract_public_key_pem_blocks(&pem_source) {
+                if !self.trusted_public_keys_pem.contains(&block) {
+                    self.trusted_public_keys_pem.push(block);
+                }
+            }
+        }
+        let s3_endpoint = std::env::var("MEMTRACE_S3_ENDPOINT").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.endpoint.clone()).filter(|s| !s.is_empty()));
+        if let Some(ep) = s3_endpoint {
+            let bucket = std::env::var("MEMTRACE_S3_BUCKET").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.bucket.clone())).unwrap_or_default();
+            let access_key = std::env::var("MEMTRACE_S3_ACCESS_KEY").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.access_key.clone())).unwrap_or_default();
+            let secret_key = std::env::var("MEMTRACE_S3_SECRET_KEY").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.secret_key.clone())).unwrap_or_default();
+            if !bucket.is_empty() && !access_key.is_empty() && !secret_key.is_empty() {
+                let region = std::env::var("MEMTRACE_S3_REGION").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.region.clone()).filter(|s| !s.is_empty())).unwrap_or_else(|| "us-east-1".into());
+                let prefix = std::env::var("MEMTRACE_S3_PREFIX").ok().filter(|s| !s.trim().is_empty()).or_else(|| self.s3.as_ref().map(|s| s.prefix.clone()).filter(|s| !s.is_empty())).unwrap_or_else(|| "memtrace".into());
+                self.s3 = Some(memtrace_core::s3::S3Config { endpoint: ep, bucket, region, access_key, secret_key, prefix });
             }
         }
         if let Ok(v) = std::env::var("OPENAI_BASE_URL") {
@@ -229,6 +351,46 @@ impl MemTraceConfig {
                 self.data_residency_local_only = true;
             }
         }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLE_ENABLED") {
+            if matches!(v.as_str(), "0" | "false" | "FALSE" | "no") {
+                self.console.enabled = false;
+            } else if matches!(v.as_str(), "1" | "true" | "TRUE" | "yes") {
+                self.console.enabled = true;
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLE_STATIC_DIR") {
+            if !v.trim().is_empty() {
+                self.console.static_dir = Some(PathBuf::from(v.trim()));
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLE_CORS_ORIGINS") {
+            self.console.cors_allowed_origins = v
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+                .collect();
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLE_OIDC_CLIENT_ID") {
+            if !v.trim().is_empty() {
+                self.console.oidc_public_client_id = Some(v.trim().to_string());
+            }
+        }
+        if let Ok(v) = std::env::var("MEMTRACE_CONSOLE_OIDC_SCOPES") {
+            if !v.trim().is_empty() {
+                self.console.oidc_scopes = v.trim().to_string();
+            }
+        }
+    }
+
+    pub fn validate_console(&self) -> anyhow::Result<()> {
+        for origin in &self.console.cors_allowed_origins {
+            if origin.is_empty() || origin.contains('*') || origin.chars().any(char::is_whitespace) {
+                anyhow::bail!("console.cors_allowed_origins must contain exact origins without wildcards or whitespace");
+            }
+            http::HeaderValue::from_str(origin).map_err(|_| anyhow::anyhow!("invalid CORS origin header value"))?;
+        }
+        Ok(())
     }
 
     pub fn resolve_signing_pem(&self) -> Option<String> {
@@ -242,4 +404,21 @@ impl MemTraceConfig {
         }
         None
     }
+}
+
+fn extract_public_key_pem_blocks(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let begin = "-----BEGIN PUBLIC KEY-----";
+    let end = "-----END PUBLIC KEY-----";
+    let mut rest = text;
+    while let Some(b) = rest.find(begin) {
+        let after = &rest[b..];
+        if let Some(e) = after.find(end) {
+            out.push(after[..e + end.len()].to_string());
+            rest = &after[e + end.len()..];
+        } else {
+            break;
+        }
+    }
+    out
 }

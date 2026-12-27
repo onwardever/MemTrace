@@ -12,6 +12,13 @@ data_residency_local_only = true
 hnsw_ef_search = 256
 max_partial_hnsw_indexes = 256
 job_lease_seconds = 180
+allow_unsigned_import = false
+# Optional dedicated login DSN for app_pool (which runs SET ROLE memtrace_app + RLS ticket on every connection):
+# app_database_url = "postgresql://memtrace_service:change-me@127.0.0.1:5432/memtrace"
+# Transfer / offline migration signer trust (used by MCP memtrace_transfer and HTTP exports):
+# signing_private_key_file = "/etc/memtrace/keys/ed25519_signing.pem"
+# trusted_public_keys_pem = ["<full PEM public key string, with newlines>"]  # array supports multiple pinned public keys
+# pinned_signer_key_ids = ["sha256:<hex-key-id>"]
 # Optional OpenAI-compatible embedding / LLM providers (dim must be 1024 to fit embeddings_mp_default vector(1024)):
 # embedding_base_url = "http://127.0.0.1:18771/v1"
 # embedding_model = "bge-m3"
@@ -20,3 +27,9 @@ job_lease_seconds = 180
 # llm_model = "qwen2.5-3b-local"
 # Note: data_residency_local_only=true still permits loopback (127.0.0.1 / localhost / ::1) embedding & LLM endpoints;
 # non-loopback endpoints require data_residency_local_only=false. extracted_wait_ms bounds inline sync="extracted" wait.
+# Optional embedded Web Console (served at /console on the same port, no extra frontend service):
+# [console]
+# enabled = true
+# cors_allowed_origins = []           # keep empty for same-origin /console; exact origins only (wildcards rejected)
+# oidc_public_client_id = ""          # optional OIDC public client id for SPA Authorization Code + PKCE login
+# oidc_scopes = "openid profile"

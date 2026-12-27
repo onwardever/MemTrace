@@ -8,6 +8,7 @@ metadata:
 spec:
   instances: 3
   imageName: memtrace/pg-cnpg:18
+  enablePDB: false
   superuserSecret:
     name: memtrace-superuser
   postgresql:
@@ -53,6 +54,7 @@ metadata:
 spec:
   instances: 3
   imageName: memtrace/pg-cnpg:18
+  enablePDB: false
   superuserSecret:
     name: memtrace-superuser
   postgresql:
@@ -98,6 +100,7 @@ metadata:
 spec:
   instances: 3
   imageName: memtrace/pg-cnpg:18
+  enablePDB: false
   superuserSecret:
     name: memtrace-superuser
   postgresql:
@@ -143,6 +146,7 @@ metadata:
 spec:
   instances: 3
   imageName: memtrace/pg-cnpg:18
+  enablePDB: false
   superuserSecret:
     name: memtrace-superuser
   postgresql:
@@ -181,7 +185,7 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: Pooler
 metadata:
-  name: memtrace-shard-0-rw
+  name: memtrace-shard-0-pooler-rw
 spec:
   cluster:
     name: memtrace-shard-0
@@ -197,7 +201,7 @@ spec:
 apiVersion: postgresql.cnpg.io/v1
 kind: Pooler
 metadata:
-  name: memtrace-shard-0-ro
+  name: memtrace-shard-0-pooler-ro
 spec:
   cluster:
     name: memtrace-shard-0

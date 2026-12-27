@@ -76,6 +76,13 @@ impl From<CoreError> for StoreError {
     }
 }
 
+fn is_transient_db_sqlstate(code: &str) -> bool {
+    matches!(
+        code,
+        "08000" | "08001" | "08003" | "08006" | "08007" | "08P01" | "57P01" | "57P02" | "57P03" | "53300"
+    )
+}
+
 impl From<sqlx::Error> for StoreError {
     fn from(e: sqlx::Error) -> Self {
         match e {
@@ -92,10 +99,55 @@ impl From<sqlx::Error> for StoreError {
                     "55000" => StoreError::business("MTX-LEGAL-HOLD", msg),
                     "40001" | "40P01" => StoreError { code: "MTX-SERIALIZATION".into(), message: msg, retryable: true, is_protocol: false, latest: None },
                     "57014" => StoreError { code: "MTX-QUERY-TIMEOUT".into(), message: msg, retryable: true, is_protocol: false, latest: None },
+                    c if is_transient_db_sqlstate(c) => {
+                        StoreError { code: "MTX-DATABASE".into(), message: msg, retryable: true, is_protocol: false, latest: None }
+                    }
                     _ => StoreError::business("MTX-DATABASE", msg),
                 }
             }
             other => StoreError { code: "MTX-DATABASE".into(), message: other.to_string(), retryable: true, is_protocol: false, latest: None },
         }
+    }
+}
+
+#[cfg(test)]
+mod transient_sqlstate_tests {
+    #[test]
+    fn transient_failover_sqlstates_marked_retryable_and_permanent_not() {
+        for c in ["08000", "08001", "08003", "08006", "08007", "08P01", "57P01", "57P02", "57P03", "53300"] {
+            assert!(super::is_transient_db_sqlstate(c), "expected transient sqlstate {c}");
+        }
+        for c in ["08004", "23505", "23503", "23514", "42501", "22001", "22007"] {
+            assert!(!super::is_transient_db_sqlstate(c), "must not mark {c} retryable");
+        }
+    }
+}
+
+impl From<memtrace_bundle::PackError> for StoreError {
+    fn from(e: memtrace_bundle::PackError) -> Self {
+        Self { code: e.code, message: e.message, retryable: e.retryable, is_protocol: e.is_protocol, latest: None }
+    }
+}
+
+#[cfg(test)]
+mod pack_error_conv_tests {
+    use super::*;
+
+    #[test]
+    fn pack_error_to_store_error_preserves_observable_fields() {
+        let pe = memtrace_bundle::PackError::business("MTX-PKG-SIZE", "too big");
+        let se: StoreError = pe.into();
+        assert_eq!(se.code, "MTX-PKG-SIZE");
+        assert_eq!(se.message, "too big");
+        assert!(!se.is_protocol);
+        assert!(!se.retryable);
+        assert_eq!(se.public_message(), "MTX-PKG-SIZE: too big");
+        assert_eq!(se.to_string(), "MTX-PKG-SIZE: too big");
+
+        let pe2 = memtrace_bundle::PackError::invalid_params("bad field");
+        let se2: StoreError = pe2.into();
+        assert_eq!(se2.code, "MTX-INVALID-PARAMS");
+        assert!(se2.is_protocol);
+        assert_eq!(se2.public_message(), "bad field");
     }
 }

@@ -4,3 +4,4 @@ resources:
   - meta-cluster.yaml
   - shard-clusters.yaml
   - gateway-deployment.yaml
+  - bootstrap-job.yaml

@@ -6,3 +6,5 @@ node_modules
 benchmarks/*.tmp
 *.log
 data
+**/node_modules
+web/console/dist

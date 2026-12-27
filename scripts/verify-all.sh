@@ -19,6 +19,13 @@ echo "=== 3. cargo test --workspace ==="
 export RUST_LOG=${RUST_LOG:-warn}
 cargo test --workspace --no-fail-fast -- --test-threads="${TEST_THREADS:-4}"
 
+
+echo "=== 3b. Personal standalone workspace clippy & tests (isolated from sqlx libsqlite3-sys links) ==="
+if [ -f crates/memtrace-personal/Cargo.toml ]; then
+  cargo clippy --manifest-path crates/memtrace-personal/Cargo.toml --all-targets --locked -- -D warnings
+  cargo test --manifest-path crates/memtrace-personal/Cargo.toml --locked --no-fail-fast -- --test-threads="${TEST_THREADS:-4}"
+fi
+
 echo "=== 4. CLI migrate (auto-create DB) / doctor / keygen smoke ==="
 SMOKE_DB="mt_verify_cli_$(date +%s)_$RANDOM"
 export DATABASE_URL="postgres://postgres:postgres@${PG17_HOST}:5432/${SMOKE_DB}"

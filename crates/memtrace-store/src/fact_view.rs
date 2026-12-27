@@ -70,6 +70,53 @@ impl FactView {
     }
 }
 
+const FACT_VIEW_SELECT: &str = "SELECT r.revision_id, r.assertion_id, r.space_id, r.slot_id, r.subject_entity_id,
+        COALESCE(es.canonical_name, r.subject_entity_id::text) AS subject_name,
+        r.predicate_id, r.object_entity_id, r.object_value,
+        CASE WHEN r.object_entity_id IS NOT NULL THEN COALESCE(eo.canonical_name, r.object_entity_id::text)
+             ELSE COALESCE(r.object_value #>> '{}', '') END AS object_name,
+        r.scope, r.valid_from, r.valid_to, r.modality, r.polarity, r.confidence, v.out_state AS state,
+        r.epistemic_origin, r.trust_tier, r.source_kind, r.assertion_statement,
+        ev.experiencer_id
+ FROM memtrace_visible_assertions($1, $2, $3, $4, $5) v
+ JOIN assertion_revisions r ON r.space_id=$1 AND r.revision_id=v.out_revision_id
+ LEFT JOIN entities es ON es.space_id=$1 AND es.entity_id=r.subject_entity_id
+ LEFT JOIN entities eo ON eo.space_id=$1 AND eo.entity_id=r.object_entity_id
+ LEFT JOIN LATERAL (
+     SELECT e.experiencer_id FROM evidence_links el
+     JOIN episodes e ON e.space_id=el.space_id AND e.episode_id=el.episode_id
+     WHERE el.space_id=$1 AND el.revision_id=r.revision_id LIMIT 1
+ ) ev ON true
+ WHERE (cardinality($6::text[]) = 0 OR r.predicate_id = ANY($6::text[]))
+   AND (cardinality($7::uuid[]) = 0 OR r.subject_entity_id = ANY($7::uuid[]))";
+
+fn map_fact_row(r: &sqlx::postgres::PgRow) -> SResult<FactView> {
+    Ok(FactView {
+        revision_id: r.try_get("revision_id")?,
+        assertion_id: r.try_get("assertion_id")?,
+        space_id: r.try_get("space_id")?,
+        slot_id: r.try_get("slot_id")?,
+        subject_entity_id: r.try_get("subject_entity_id")?,
+        subject_name: r.try_get("subject_name")?,
+        predicate_id: r.try_get("predicate_id")?,
+        object_entity_id: r.try_get("object_entity_id")?,
+        object_value: r.try_get("object_value")?,
+        object_name: r.try_get("object_name")?,
+        scope: r.try_get("scope")?,
+        valid_from: r.try_get("valid_from")?,
+        valid_to: r.try_get("valid_to")?,
+        modality: r.try_get("modality")?,
+        polarity: r.try_get("polarity")?,
+        confidence: r.try_get("confidence")?,
+        state: r.try_get("state")?,
+        epistemic_origin: r.try_get("epistemic_origin")?,
+        trust_tier: r.try_get("trust_tier")?,
+        source_kind: r.try_get("source_kind")?,
+        assertion_statement: r.try_get("assertion_statement")?,
+        experiencer_id: r.try_get("experiencer_id")?,
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn query_visible_facts(
     conn: &mut PgConnection,
@@ -81,63 +128,72 @@ pub async fn query_visible_facts(
     predicates: &[String],
     subject_ids: &[Uuid],
 ) -> SResult<Vec<FactView>> {
-    let rows = sqlx::query(
-        "SELECT r.revision_id, r.assertion_id, r.space_id, r.slot_id, r.subject_entity_id,
-                COALESCE(es.canonical_name, r.subject_entity_id::text) AS subject_name,
-                r.predicate_id, r.object_entity_id, r.object_value,
-                CASE WHEN r.object_entity_id IS NOT NULL THEN COALESCE(eo.canonical_name, r.object_entity_id::text)
-                     ELSE COALESCE(r.object_value #>> '{}', '') END AS object_name,
-                r.scope, r.valid_from, r.valid_to, r.modality, r.polarity, r.confidence, v.out_state AS state,
-                r.epistemic_origin, r.trust_tier, r.source_kind, r.assertion_statement,
-                ev.experiencer_id
-         FROM memtrace_visible_assertions($1, $2, $3, $4, $5) v
-         JOIN assertion_revisions r ON r.space_id=$1 AND r.revision_id=v.out_revision_id
-         LEFT JOIN entities es ON es.space_id=$1 AND es.entity_id=r.subject_entity_id
-         LEFT JOIN entities eo ON eo.space_id=$1 AND eo.entity_id=r.object_entity_id
-         LEFT JOIN LATERAL (
-             SELECT e.experiencer_id FROM evidence_links el
-             JOIN episodes e ON e.space_id=el.space_id AND e.episode_id=el.episode_id
-             WHERE el.space_id=$1 AND el.revision_id=r.revision_id LIMIT 1
-         ) ev ON true
-         WHERE (cardinality($6::text[]) = 0 OR r.predicate_id = ANY($6::text[]))
-           AND (cardinality($7::uuid[]) = 0 OR r.subject_entity_id = ANY($7::uuid[]))",
-    )
-    .bind(space_id)
-    .bind(branch_id)
-    .bind(local_seq)
-    .bind(valid_at)
-    .bind(include_disputed)
-    .bind(predicates.to_vec())
-    .bind(subject_ids.to_vec())
-    .fetch_all(&mut *conn)
-    .await?;
+    let rows = sqlx::query(FACT_VIEW_SELECT)
+        .bind(space_id)
+        .bind(branch_id)
+        .bind(local_seq)
+        .bind(valid_at)
+        .bind(include_disputed)
+        .bind(predicates.to_vec())
+        .bind(subject_ids.to_vec())
+        .fetch_all(&mut *conn)
+        .await?;
+    rows.iter().map(map_fact_row).collect()
+}
 
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows {
-        out.push(FactView {
-            revision_id: r.try_get("revision_id")?,
-            assertion_id: r.try_get("assertion_id")?,
-            space_id: r.try_get("space_id")?,
-            slot_id: r.try_get("slot_id")?,
-            subject_entity_id: r.try_get("subject_entity_id")?,
-            subject_name: r.try_get("subject_name")?,
-            predicate_id: r.try_get("predicate_id")?,
-            object_entity_id: r.try_get("object_entity_id")?,
-            object_value: r.try_get("object_value")?,
-            object_name: r.try_get("object_name")?,
-            scope: r.try_get("scope")?,
-            valid_from: r.try_get("valid_from")?,
-            valid_to: r.try_get("valid_to")?,
-            modality: r.try_get("modality")?,
-            polarity: r.try_get("polarity")?,
-            confidence: r.try_get("confidence")?,
-            state: r.try_get("state")?,
-            epistemic_origin: r.try_get("epistemic_origin")?,
-            trust_tier: r.try_get("trust_tier")?,
-            source_kind: r.try_get("source_kind")?,
-            assertion_statement: r.try_get("assertion_statement")?,
-            experiencer_id: r.try_get("experiencer_id")?,
-        });
+#[allow(clippy::too_many_arguments)]
+pub async fn query_visible_facts_limited(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    branch_id: Uuid,
+    local_seq: i64,
+    valid_at: DateTime<Utc>,
+    include_disputed: bool,
+    predicates: &[String],
+    subject_ids: &[Uuid],
+    limit: i64,
+) -> SResult<Vec<FactView>> {
+    let sql = format!("{FACT_VIEW_SELECT} ORDER BY r.valid_from DESC, r.revision_id ASC LIMIT $8");
+    let rows = sqlx::query(&sql)
+        .bind(space_id)
+        .bind(branch_id)
+        .bind(local_seq)
+        .bind(valid_at)
+        .bind(include_disputed)
+        .bind(predicates.to_vec())
+        .bind(subject_ids.to_vec())
+        .bind(limit.clamp(1, 200_000))
+        .fetch_all(&mut *conn)
+        .await?;
+    rows.iter().map(map_fact_row).collect()
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn query_visible_facts_by_ids(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    branch_id: Uuid,
+    local_seq: i64,
+    valid_at: DateTime<Utc>,
+    include_disputed: bool,
+    predicates: &[String],
+    subject_ids: &[Uuid],
+    ids: &[Uuid],
+) -> SResult<Vec<FactView>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(out)
+    let sql = format!("{FACT_VIEW_SELECT} AND r.revision_id = ANY($8::uuid[])");
+    let rows = sqlx::query(&sql)
+        .bind(space_id)
+        .bind(branch_id)
+        .bind(local_seq)
+        .bind(valid_at)
+        .bind(include_disputed)
+        .bind(predicates.to_vec())
+        .bind(subject_ids.to_vec())
+        .bind(ids.to_vec())
+        .fetch_all(&mut *conn)
+        .await?;
+    rows.iter().map(map_fact_row).collect()
 }

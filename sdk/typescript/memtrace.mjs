@@ -26,6 +26,7 @@ export class MemTraceClient {
     this.autoIdempotency = options.autoIdempotency ?? true;
     this.toolManifest = options.toolManifest || null;
     this.defaultSpaceId = options.defaultSpaceId || null;
+    this.retryOnWriteFenced = options.retryOnWriteFenced ?? true;
   }
 
   _resolveToolManifest(override) {
@@ -42,7 +43,7 @@ export class MemTraceClient {
     });
   }
 
-  async _requestOnce(method, path, body) {
+  async _requestOnce(method, path, body, allowFencedRetry = false) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -65,9 +66,16 @@ export class MemTraceClient {
         }
       }
       if (!resp.ok) {
-        const code = String(payload.error || `HTTP_${resp.status}`);
+        const code = String(payload.code || payload.error || `HTTP_${resp.status}`);
         const msg = payload.public_message || payload.message || `HTTP ${resp.status}`;
-        if (RETRYABLE_STATUS.has(resp.status)) {
+        const latest = payload.latest && typeof payload.latest === "object" ? payload.latest : null;
+        const staleRoFence = code === "MTX-WRITE-FENCED" && (!latest || latest.state === "read_only");
+        const retryable =
+          RETRYABLE_STATUS.has(resp.status) ||
+          payload.retryable === true ||
+          code === "MTX-CAUSAL-LAG" ||
+          (allowFencedRetry && this.retryOnWriteFenced && staleRoFence);
+        if (retryable) {
           const err = new MemTraceError(resp.status, code, msg, payload);
           err.retryableHttp = true;
           throw err;
@@ -114,7 +122,9 @@ export class MemTraceClient {
     } else if (idem) {
       body.idempotency_key = idem;
     }
-    return this._withRetries(() => this._requestOnce("POST", `/v1/tools/${toolName}`, body), true);
+    const idemSafe = this.autoIdempotency || Boolean(body.idempotency_key);
+    const allowFenced = (toolName === "memtrace_remember" || toolName === "memtrace_correct") && idemSafe;
+    return this._withRetries(() => this._requestOnce("POST", `/v1/tools/${toolName}`, body, allowFenced), true);
   }
 
   async remember(content, opts = {}) {

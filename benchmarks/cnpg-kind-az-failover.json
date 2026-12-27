@@ -1,0 +1,116 @@
+{
+  "benchmark": "memtrace-cnpg-kind-az-failover",
+  "date": "2026-12-27T10:14:28Z",
+  "environment": {
+    "kind_cluster": "memtrace-az-verify",
+    "kubernetes_version": "v1.33.1",
+    "cnpg_version": "1.31.0",
+    "postgres_image": "memtrace/pg-cnpg:18 (PostgreSQL 18.6 + pgvector 1.0.0 + pg_textsearch 1.7.0)",
+    "topology": "3 Kind nodes on a single Docker host labeled az-a/az-b/az-c (simulated zones, single physical host)",
+    "is_physical_3az": false,
+    "simulated_zones_on_single_docker_host": true,
+    "synchronous_replication": {
+      "method": "any",
+      "dataDurability": "required",
+      "failoverQuorum": true,
+      "number": 1,
+      "synchronous_commit": "on"
+    },
+    "service_db_user": "memtrace_service (non-superuser, NOSUPERUSER, member of NOBYPASSRLS memtrace_app via SET ROLE, explicit GRANT CONNECT via migration 0006)",
+    "api_replicas": 2,
+    "api_runtime_security": "runAsNonRoot uid=10001, readOnlyRootFilesystem=true, fsGroup=10001",
+    "enablePDB": false,
+    "pdb_active": "single explicit memtrace-meta-pdb (minAvailable=2); CNPG default PDBs disabled via enablePDB: false"
+  },
+  "server_side_dry_run": {
+    "command": "kubectl apply --dry-run=server -k deploy/cnpg/ (CNPG 1.31.0 operator installed, webhooks active)",
+    "rc": 0,
+    "resources_validated": 20,
+    "kinds": {
+      "Cluster": 5,
+      "Pooler": 3,
+      "PodDisruptionBudget": 7,
+      "Deployment": 2,
+      "Service": 1,
+      "HorizontalPodAutoscaler": 1,
+      "Job": 1
+    }
+  },
+  "non_superuser_doctor": {
+    "ok": true,
+    "total_checks": 17,
+    "passing_checks": 17
+  },
+  "ts_sdk_against_cnpg_ha_endpoint": {
+    "ok": true,
+    "rc": 0
+  },
+  "rounds": [
+    {
+      "round": "R1_DELETE",
+      "kill_mode": "delete_pod",
+      "primary_before": "memtrace-meta-1",
+      "zone_before": "az-b",
+      "node_before": "memtrace-az-verify-worker",
+      "primary_after": "memtrace-meta-2",
+      "zone_after": "az-c",
+      "node_after": "memtrace-az-verify-worker2",
+      "primary_changed_zone": true,
+      "pg_primary_ready_failover_seconds": 19.388,
+      "cluster_back_to_3_ready_seconds": 42.738,
+      "total_acked_writes": 884,
+      "ack_before_kill": 417,
+      "max_consecutive_ack_gap_seconds": 21.231,
+      "sdk_internal_exhausted_events": 0,
+      "sdk_internal_exhausted_samples": [],
+      "outer_idempotent_replay_attempts": 0,
+      "acknowledged_but_missing_in_pg_rpo_loss_count": 0,
+      "missing_ack_sample": [],
+      "duplicate_marker_values_count": 0,
+      "distinct_markers_in_pg": 884,
+      "port_forward_restarts_during_round": 0,
+      "replication_states_after_recovery": [
+        "quorum:streaming",
+        "quorum:streaming"
+      ]
+    },
+    {
+      "round": "R2_SIGKILL",
+      "kill_mode": "kill9",
+      "primary_before": "memtrace-meta-2",
+      "zone_before": "az-c",
+      "node_before": "memtrace-az-verify-worker2",
+      "primary_after": "memtrace-meta-1",
+      "zone_after": "az-b",
+      "node_after": "memtrace-az-verify-worker",
+      "primary_changed_zone": true,
+      "pg_primary_ready_failover_seconds": 43.311,
+      "cluster_back_to_3_ready_seconds": 51.706,
+      "total_acked_writes": 998,
+      "ack_before_kill": 456,
+      "max_consecutive_ack_gap_seconds": 38.934,
+      "sdk_internal_exhausted_events": 0,
+      "sdk_internal_exhausted_samples": [],
+      "outer_idempotent_replay_attempts": 0,
+      "acknowledged_but_missing_in_pg_rpo_loss_count": 0,
+      "missing_ack_sample": [],
+      "duplicate_marker_values_count": 0,
+      "distinct_markers_in_pg": 998,
+      "port_forward_restarts_during_round": 0,
+      "replication_states_after_recovery": [
+        "quorum:streaming",
+        "quorum:streaming"
+      ]
+    }
+  ],
+  "overall": {
+    "rpo_acknowledged_loss_total": 0,
+    "duplicates_total": 0,
+    "both_switched_zone": true,
+    "both_back_to_3_healthy": true
+  },
+  "pre_fix_baseline_observation": {
+    "note": "Before classifying transient SQLSTATE 08006/57P01/57P03/53300 as retryable with HTTP 503, Round 1 delete_pod had 2 SDK-internal-exhausted MTX-DATABASE (HTTP 400 retryable=false) calls that succeeded on 1 outer idempotent replay each with 0 RPO loss and 0 duplicates; after fix all writes recovered via SDK internal retry alone."
+  },
+  "overall_ok": true
+}

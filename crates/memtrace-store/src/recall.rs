@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use memtrace_core::hash::sha_tag;
+use memtrace_core::context_pack::{assemble_context_pack, fuse_rrf_weighted, group_candidates_for_pack, ContextCandidate, ContextPackInput};
 use memtrace_core::policy::{escape_boundary_markers, procedure_context_decision, render_identity_result};
 use memtrace_core::types::ScopeName;
 use memtrace_core::workflow::{check_workflow_binding, ToolInfo};
@@ -15,8 +15,8 @@ use crate::authz::AuthContext;
 use crate::embed::vec_to_literal;
 use crate::engine::Engine;
 use crate::error::{StoreError, SResult};
-use crate::fact_view::{query_visible_facts, FactView};
-use crate::search_text::{estimate_tokens, to_index_terms};
+use crate::fact_view::{query_visible_facts_by_ids, query_visible_facts_limited, FactView};
+use crate::search_text::to_index_terms;
 
 #[derive(Debug, Clone)]
 pub struct EpisodeView {
@@ -31,83 +31,7 @@ pub struct EpisodeView {
     pub occurred_to: Option<DateTime<Utc>>,
 }
 
-struct Candidate {
-    item_kind: String,
-    section: String,
-    id: Uuid,
-    space_id: Uuid,
-    text: String,
-    score: f64,
-    channels: BTreeMap<String, i64>,
-    revision_id: Option<Uuid>,
-    procedure_version_id: Option<Uuid>,
-    status: Option<String>,
-    trust_tier: Option<String>,
-    modality: Option<String>,
-    polarity: Option<String>,
-    confidence: Option<f64>,
-    valid_interval: Option<Value>,
-    experiencer_id: Option<String>,
-    binding_status: Option<String>,
-}
-
-impl Candidate {
-    fn to_context_item(&self) -> Value {
-        let uri = match self.item_kind.as_str() {
-            "semantic" | "observation" => {
-                if let Some(rv) = self.revision_id {
-                    format!("memtrace://spaces/{}/revisions/{}", self.space_id, rv)
-                } else {
-                    format!("memtrace://spaces/{}/items/{}", self.space_id, self.id)
-                }
-            }
-            "episodic" => format!("memtrace://spaces/{}/episodes/{}", self.space_id, self.id),
-            "procedural" => format!("memtrace://spaces/{}/procedure_versions/{}", self.space_id, self.id),
-            "context_block" => format!("memtrace://spaces/{}/context_blocks/{}", self.space_id, self.id),
-            _ => format!("memtrace://spaces/{}/profiles/{}", self.space_id, self.id),
-        };
-        let mut o = json!({
-            "uri": uri,
-            "space_id": self.space_id,
-            "item_kind": self.item_kind,
-            "text": self.text,
-            "score": (self.score * 1_000_000.0).round() / 1_000_000.0,
-        });
-        if let Some(rv) = self.revision_id {
-            o["revision_id"] = json!(rv);
-        }
-        if let Some(pv) = self.procedure_version_id {
-            o["procedure_version_id"] = json!(pv);
-        }
-        if let Some(s) = &self.status {
-            o["status"] = json!(s);
-        }
-        if let Some(t) = &self.trust_tier {
-            o["trust_tier"] = json!(t);
-        }
-        if let Some(m) = &self.modality {
-            o["modality"] = json!(m);
-        }
-        if let Some(p) = &self.polarity {
-            o["polarity"] = json!(p);
-        }
-        if let Some(c) = self.confidence {
-            o["confidence"] = json!(c.clamp(0.0, 1.0));
-        }
-        if let Some(iv) = &self.valid_interval {
-            o["valid_interval"] = iv.clone();
-        }
-        if let Some(e) = &self.experiencer_id {
-            if memtrace_core::types::is_valid_principal_ref(e) {
-                o["experiencer_id"] = json!(e);
-            }
-        }
-        if let Some(b) = &self.binding_status {
-            o["binding_status"] = json!(b);
-        }
-        o
-    }
-}
+type Candidate = ContextCandidate;
 
 struct ProcRow {
     version_id: Uuid,
@@ -306,7 +230,7 @@ impl Engine {
             let want_time_c = want_time;
             let want_graph_c = want_graph;
 
-            let mut batch: Vec<Candidate> = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let mut batch: Vec<Candidate> = self.store.run_space_tx(sid, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -315,13 +239,14 @@ Box::pin(async move {
 
                     let mut candidates: Vec<Candidate> = Vec::new();
 
-                    // 1. Semantic visible facts (truth baseline filtered by branch/local_seq/valid_at/RLS).
+                    // 1. Semantic visible facts (bounded prefetch pool; out-of-pool channel hits hydrated below).
+                    let pool_limit = self.config.recall_candidate_pool_limit.clamp(1, 200_000);
                     let facts: Vec<FactView> = if mem_types_c.contains("semantic") {
-                        query_visible_facts(&mut *conn, sid, bid, snapshot_local, valid_at, include_disputed, &preds_c, &subj_c).await?
+                        query_visible_facts_limited(&mut *conn, sid, bid, snapshot_local, valid_at, include_disputed, &preds_c, &subj_c, pool_limit).await?
                     } else {
                         Vec::new()
                     };
-                    let facts_by_id: HashMap<Uuid, FactView> = facts.into_iter().map(|f| (f.revision_id, f)).collect();
+                    let mut facts_by_id: HashMap<Uuid, FactView> = facts.into_iter().map(|f| (f.revision_id, f)).collect();
 
                     // 2. BM25 lexical channel on search_documents.
                     let mut bm25_fact_rank: HashMap<Uuid, i64> = HashMap::new();
@@ -442,9 +367,7 @@ Box::pin(async move {
                             let k: String = r.try_get("source_item_kind")?;
                             let id: Uuid = r.try_get("source_item_id")?;
                             if k == "assertion_revision" {
-                                if facts_by_id.contains_key(&id) {
-                                    dense_fact_rank.insert(id, (i + 1) as i64);
-                                }
+                                dense_fact_rank.entry(id).or_insert((i + 1) as i64);
                             } else if k == "episode" {
                                 dense_ep_rank.insert(id, (i + 1) as i64);
                                 dense_ep_ids.push(id);
@@ -467,7 +390,11 @@ Box::pin(async move {
                     let mut graph_fact_rank: HashMap<Uuid, i64> = HashMap::new();
                     if want_graph_c && mem_types_c.contains("semantic") {
                         let matched_ents = sqlx::query(
-                            "SELECT DISTINCT entity_id FROM entities WHERE space_id=$1 AND char_length(canonical_name) >= 2 AND $2 ILIKE '%' || canonical_name || '%' LIMIT 20",
+                            "SELECT DISTINCT m.entity_id FROM ( \
+                                SELECT e.entity_id FROM entities e WHERE e.space_id=$1 AND e.merged_into_entity_id IS NULL AND char_length(e.canonical_name) >= 2 AND $2 ILIKE '%' || e.canonical_name || '%' \
+                                UNION \
+                                SELECT a.entity_id FROM entity_aliases a WHERE a.space_id=$1 AND char_length(a.normalized_alias) >= 2 AND $2 ILIKE '%' || a.normalized_alias || '%' \
+                             ) m LIMIT 20",
                         )
                         .bind(sid)
                         .bind(&query_c)
@@ -475,10 +402,11 @@ Box::pin(async move {
                         .await?;
                         let ent_ids: Vec<Uuid> = matched_ents.into_iter().map(|r| r.get::<Uuid, _>("entity_id")).collect();
                         if !ent_ids.is_empty() {
+                            let mut visited_ents: HashSet<Uuid> = ent_ids.iter().copied().collect();
                             let mut frontier = ent_ids.clone();
                             for hop in 1..=2 {
                                 let rows = sqlx::query(
-                                    "SELECT revision_id FROM assertion_revisions WHERE space_id=$1 AND (subject_entity_id = ANY($2) OR object_entity_id = ANY($2)) LIMIT 400",
+                                    "SELECT revision_id, subject_entity_id, object_entity_id FROM assertion_revisions WHERE space_id=$1 AND (subject_entity_id = ANY($2) OR object_entity_id = ANY($2)) ORDER BY revision_id LIMIT 400",
                                 )
                                 .bind(sid)
                                 .bind(&frontier)
@@ -487,14 +415,15 @@ Box::pin(async move {
                                 let mut next_frontier = Vec::new();
                                 for r in rows {
                                     let rid: Uuid = r.try_get("revision_id")?;
-                                    if facts_by_id.contains_key(&rid) {
-                                        let glen = graph_fact_rank.len();
-                                        graph_fact_rank.entry(rid).or_insert((hop * 50 + glen) as i64);
-                                        if let Some(f) = facts_by_id.get(&rid) {
-                                            next_frontier.push(f.subject_entity_id);
-                                            if let Some(oe) = f.object_entity_id {
-                                                next_frontier.push(oe);
-                                            }
+                                    let glen = graph_fact_rank.len();
+                                    graph_fact_rank.entry(rid).or_insert((hop * 50 + glen) as i64);
+                                    let s_ent: Uuid = r.try_get("subject_entity_id")?;
+                                    if visited_ents.insert(s_ent) {
+                                        next_frontier.push(s_ent);
+                                    }
+                                    if let Some(oe) = r.try_get::<Option<Uuid>, _>("object_entity_id")? {
+                                        if visited_ents.insert(oe) {
+                                            next_frontier.push(oe);
                                         }
                                     }
                                 }
@@ -511,6 +440,24 @@ Box::pin(async move {
                         }
                     }
 
+                    // Hydrate visible facts hit by lexical/dense/graph channels that fell outside the prefetch pool.
+                    if mem_types_c.contains("semantic") {
+                        let missing_set: HashSet<Uuid> = bm25_fact_rank.keys()
+                            .chain(dense_fact_rank.keys())
+                            .chain(graph_fact_rank.keys())
+                            .filter(|id| !facts_by_id.contains_key(id))
+                            .copied()
+                            .collect();
+                        let mut missing_ids: Vec<Uuid> = missing_set.into_iter().collect();
+                        missing_ids.sort();
+                        if !missing_ids.is_empty() {
+                            let extra = query_visible_facts_by_ids(&mut *conn, sid, bid, snapshot_local, valid_at, include_disputed, &preds_c, &subj_c, &missing_ids).await?;
+                            for f in extra {
+                                facts_by_id.insert(f.revision_id, f);
+                            }
+                        }
+                    }
+
                     // Aggregate semantic candidates via RRF k=60.
                     let mut fact_ids: HashSet<Uuid> = facts_by_id.keys().copied().collect();
                     for id in bm25_fact_rank.keys().chain(dense_fact_rank.keys()).chain(graph_fact_rank.keys()) {
@@ -521,19 +468,12 @@ Box::pin(async move {
                         if !bm25_fact_rank.contains_key(&fid) && !dense_fact_rank.contains_key(&fid) && !time_fact_rank.contains_key(&fid) && !graph_fact_rank.contains_key(&fid) && !preds_c.contains(&f.predicate_id) {
                             continue;
                         }
-                        let mut rrf = 0.0f64;
-                        let mut ch = BTreeMap::new();
-                        for (name, map, w) in [
-                            ("bm25", &bm25_fact_rank, 1.15),
-                            ("dense", &dense_fact_rank, 1.0),
-                            ("graph", &graph_fact_rank, 0.7),
-                            ("time", &time_fact_rank, 0.9),
-                        ] {
-                            if let Some(rank) = map.get(&fid) {
-                                rrf += w / (60.0 + *rank as f64);
-                                ch.insert(name.to_string(), *rank);
-                            }
-                        }
+                        let (rrf, ch) = fuse_rrf_weighted(&[
+                            ("bm25", bm25_fact_rank.get(&fid).copied(), 1.15),
+                            ("dense", dense_fact_rank.get(&fid).copied(), 1.0),
+                            ("graph", graph_fact_rank.get(&fid).copied(), 0.7),
+                            ("time", time_fact_rank.get(&fid).copied(), 0.9),
+                        ]);
                         if ch.is_empty() {
                             continue;
                         }
@@ -716,7 +656,7 @@ Box::pin(async move {
     }
 
     async fn fetch_citations(&self, auth: &AuthContext, space_id: Uuid, revision_id: Uuid, limit: i64) -> SResult<Vec<Value>> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -812,50 +752,32 @@ Box::pin(async move {
         let budget = input.get("token_budget").and_then(Value::as_u64).unwrap_or(2000).max(128) as usize;
         let (views, snapshots, base_warnings) = self.recall_candidates(auth, input, None).await?;
 
-        let sections_order = ["core_blocks", "procedures", "profile_pages", "facts", "episodes"];
-        let mut grouped: BTreeMap<&str, Vec<Candidate>> = BTreeMap::new();
-        let mut warnings = base_warnings;
-        let mut partial = false;
-
-        for v in views {
-            if v.item_kind == "episodic" && v.item.get("trust_tier").and_then(Value::as_str) == Some("external_untrusted") {
-                warnings.push(format!("excluded external_untrusted episode {} from ContextPack (untrusted content quarantined from prompt context)", v.id));
-                continue;
-            }
-            let key = match v.section.as_str() {
-                "core_blocks" => "core_blocks",
-                "procedures" => "procedures",
-                "profile_pages" => "profile_pages",
-                "facts" => "facts",
-                _ => "episodes",
-            };
-            grouped.entry(key).or_default().push(Candidate {
-                item_kind: v.item_kind,
-                section: key.to_string(),
-                id: v.id,
-                space_id: Uuid::parse_str(v.item["space_id"].as_str().unwrap_or("")).unwrap_or_else(|_| Uuid::nil()),
-                text: v.item["text"].as_str().unwrap_or("").to_string(),
-                
-                score: v.item["score"].as_f64().unwrap_or(0.0),
-                channels: v.channels,
-                revision_id: v.item.get("revision_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
-                procedure_version_id: v.item.get("procedure_version_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
-                status: v.item.get("status").and_then(Value::as_str).map(str::to_string),
-                trust_tier: v.item.get("trust_tier").and_then(Value::as_str).map(str::to_string),
-                modality: v.item.get("modality").and_then(Value::as_str).map(str::to_string),
-                polarity: v.item.get("polarity").and_then(Value::as_str).map(str::to_string),
-                confidence: v.item.get("confidence").and_then(Value::as_f64),
-                valid_interval: v.item.get("valid_interval").cloned(),
-                experiencer_id: v.item.get("experiencer_id").and_then(Value::as_str).map(str::to_string),
-                binding_status: v.item.get("binding_status").and_then(Value::as_str).map(str::to_string),
-            });
-        }
+        let candidates: Vec<ContextCandidate> = views.into_iter().map(|v| ContextCandidate {
+            item_kind: v.item_kind,
+            section: v.section,
+            id: v.id,
+            space_id: Uuid::parse_str(v.item["space_id"].as_str().unwrap_or("")).unwrap_or_else(|_| Uuid::nil()),
+            text: v.item["text"].as_str().unwrap_or("").to_string(),
+            score: v.item["score"].as_f64().unwrap_or(0.0),
+            channels: v.channels,
+            revision_id: v.item.get("revision_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
+            procedure_version_id: v.item.get("procedure_version_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
+            status: v.item.get("status").and_then(Value::as_str).map(str::to_string),
+            trust_tier: v.item.get("trust_tier").and_then(Value::as_str).map(str::to_string),
+            modality: v.item.get("modality").and_then(Value::as_str).map(str::to_string),
+            polarity: v.item.get("polarity").and_then(Value::as_str).map(str::to_string),
+            confidence: v.item.get("confidence").and_then(Value::as_f64),
+            valid_interval: v.item.get("valid_interval").cloned(),
+            experiencer_id: v.item.get("experiencer_id").and_then(Value::as_str).map(str::to_string),
+            binding_status: v.item.get("binding_status").and_then(Value::as_str).map(str::to_string),
+        }).collect();
+        let (mut grouped, warnings) = group_candidates_for_pack(candidates, base_warnings);
 
         // Profile pages (precomputed mental model pages).
         if !grouped.contains_key("profile_pages") {
             let sids: Vec<Uuid> = snapshots.iter().filter_map(|s| s["space_id"].as_str()).filter_map(|s| Uuid::parse_str(s).ok()).collect();
             for sid in sids {
-                if let Ok(rows) = self.store.run_in_tenant_tx(auth, |mut tx| {
+                if let Ok(rows) = self.store.run_space_tx(sid, auth, |mut tx| {
 
                     
 Box::pin(async move {
@@ -874,7 +796,7 @@ Box::pin(async move {
                         let key: String = r.get("subject_key");
                         let cj: Value = r.get("content_json");
                         let txt = serde_json::to_string(&cj).unwrap_or_else(|_| key.clone());
-                        grouped.entry("profile_pages").or_default().push(Candidate {
+                        grouped.entry("profile_pages".to_string()).or_default().push(Candidate {
                             item_kind: "profile_page".into(), section: "profile_pages".into(), id: pid, space_id: sid,
                             text: txt,  score: 1.0, channels: BTreeMap::new(), revision_id: None, procedure_version_id: None,
                             status: None, trust_tier: None, modality: None, polarity: None, confidence: None, valid_interval: None, experiencer_id: None, binding_status: None,
@@ -900,67 +822,28 @@ Box::pin(async move {
             return Err(StoreError::business("POLICY_PERSONA_TRANSFER_CONSENT_REQUIRED", "persona_transfer requires explicit authorization"));
         }
 
-        let mut used_tokens = 0usize;
-        let mut text_parts = vec!["<memory_context>".to_string()];
-        let mut out_sections = Vec::new();
-        let mut item_refs = Vec::new();
-        let mut trace_items = Vec::new();
-
-        for sec in sections_order {
-            let items = grouped.remove(sec).unwrap_or_default();
-            if items.is_empty() {
-                continue;
-            }
-            let mut chosen_items = Vec::new();
-            let mut rendered_lines = Vec::new();
-            for c in items {
-                let mut ci = c.to_context_item();
-                let it = c.text.clone();
-                let exp_for_render = c.experiencer_id.as_deref().unwrap_or(auth.agent_id.as_str());
-                let rendered_body = render_identity_result(&identity_policy, auth.persona_transfer_authorized, &it, exp_for_render, &auth.agent_id);
-                let line_text = rendered_body.rendered_text.unwrap_or(it);
-                let cost = estimate_tokens(&line_text) + 8;
-                if used_tokens + cost > budget {
-                    partial = true;
-                    trace_items.push(json!({"id": c.id, "included": false, "exclude_reason": "over_budget", "score": c.score}));
-                    continue;
-                }
-                if let Some(b) = &c.binding_status {
-                    if b != "compatible" {
-                        warnings.push(format!("procedure {} binding {}", c.id, b));
-                    }
-                }
-                used_tokens += cost;
-                rendered_lines.push(format!("- {}", escape_boundary_markers(&line_text)));
-                chosen_items.push(ci.take());
-                item_refs.push(json!({"uri": chosen_items.last().and_then(|x| x.get("uri")).cloned().unwrap_or(Value::Null), "id": c.id}));
-                trace_items.push(json!({"id": c.id, "included": true, "channels": c.channels, "score": c.score}));
-            }
-            if !chosen_items.is_empty() {
-                let body = rendered_lines.join("\n");
-                text_parts.push(format!("<{sec}>\n{body}\n</{sec}>"));
-                out_sections.push(json!({"section": sec, "items": chosen_items}));
-            }
-        }
-        text_parts.push("</memory_context>".to_string());
-        let text = text_parts.join("\n");
-        used_tokens = estimate_tokens(&text).min(budget);
-        if used_tokens >= budget {
-            partial = true;
-        }
-
         let pack_id = Uuid::now_v7();
+        let pack_out = assemble_context_pack(ContextPackInput {
+            grouped,
+            identity_policy: identity_policy.clone(),
+            persona_transfer_authorized: auth.persona_transfer_authorized,
+            accessor_agent_id: auth.agent_id.clone(),
+            budget_tokens: budget,
+            pack_id,
+            query: input.get("query").cloned().unwrap_or(Value::Null),
+            warnings,
+        });
+        let trace = pack_out.trace;
+        let trace_hash = pack_out.trace_hash;
         let causal_token = self.build_causal_token(&snapshots);
 
         // Persist pack and trace atomically in first involved space.
         if let Some(first_sid) = snapshots.first().and_then(|s| s["space_id"].as_str()).and_then(|s| Uuid::parse_str(s).ok()) {
-            let trace = json!({"pack_id": pack_id, "query": input.get("query"), "items": trace_items});
-            let trace_hash = sha_tag(&serde_json::to_vec(&trace).unwrap_or_default());
             let snap_c = Value::Array(snapshots.clone());
-            let refs_c = Value::Array(item_refs);
-            self.store.run_in_tenant_tx(auth, |mut tx| {
+            let refs_c = Value::Array(pack_out.item_refs);
+            self.store.run_space_tx(first_sid, auth, |mut tx| {
 
-                
+
 Box::pin(async move {
     let res = (async {
         let conn: &mut sqlx::PgConnection = &mut tx;
@@ -975,7 +858,7 @@ Box::pin(async move {
                         .bind(first_sid).bind(pack_id).bind(&trace)
                         .execute(&mut *conn).await?;
                     Ok(())
-                
+
     }).await;
     (tx, res)
 })
@@ -984,14 +867,14 @@ Box::pin(async move {
 
         Ok(json!({
             "pack_id": pack_id,
-            "text": text,
-            "sections": out_sections,
+            "text": pack_out.text,
+            "sections": pack_out.sections,
             "snapshot_commits": snapshots,
             "causal_token": causal_token,
             "budget_tokens": budget as i64,
-            "used_tokens": used_tokens as i64,
-            "partial": partial,
-            "warnings": warnings,
+            "used_tokens": pack_out.used_tokens as i64,
+            "partial": pack_out.partial,
+            "warnings": pack_out.warnings,
         }))
     }
 }

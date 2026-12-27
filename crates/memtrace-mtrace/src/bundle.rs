@@ -1,14 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
-use memtrace_core::domain::valid_member_path;
-use memtrace_core::hash::{sha256_hex, sha_tag};
-use memtrace_core::signing::{key_id_from_public_pem, sign_manifest};
+use memtrace_core::hash::sha_tag;
 use memtrace_store::authz::AuthContext;
 use memtrace_store::Engine;
 use memtrace_store::StoreError;
@@ -16,106 +14,14 @@ use memtrace_store::StoreError;
 use crate::parquet_io::VectorRow;
 use crate::{MResult};
 
-pub const RECORD_FILES: &[(&str, &str)] = &[
-    ("spaces.jsonl", "space"),
-    ("branches.jsonl", "branch"),
-    ("commits.jsonl", "commit"),
-    ("predicates.jsonl", "predicate_def"),
-    ("entities.jsonl", "entity"),
-    ("episodes.jsonl", "episode"),
-    ("assertions_revisions.jsonl", "assertion_revision"),
-    ("evidence_links.jsonl", "evidence_link"),
-    ("revision_links.jsonl", "revision_link"),
-    ("branch_history.jsonl", "branch_history_entry"),
-    ("observations.jsonl", "observation_revision"),
-    ("procedures.jsonl", "procedure_version"),
-    ("context_blocks.jsonl", "context_block"),
-    ("origin_identity_map.jsonl", "origin_identity_map_entry"),
-];
-
-pub fn iso_micros(dt: DateTime<Utc>) -> String {
-    dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
-}
-
-pub fn iso(dt: DateTime<Utc>) -> String {
-    dt.to_rfc3339_opts(SecondsFormat::Secs, true)
-}
-
-pub fn iso_opt(dt: Option<DateTime<Utc>>) -> Value {
-    match dt {
-        Some(d) => json!(iso(d)),
-        None => Value::Null,
-    }
-}
-
-fn normalize_entity_type(raw: &str) -> String {
-    let cleaned: String = raw.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    if cleaned.is_empty() {
-        return "Entity".into();
-    }
-    let mut chs = cleaned.chars();
-    let first = chs.next().unwrap().to_ascii_uppercase();
-    let rest: String = chs.collect();
-    let out = format!("{first}{rest}");
-    out.chars().take(64).collect()
-}
-
-fn iv_json(from: DateTime<Utc>, to: Option<DateTime<Utc>>) -> Value {
-    json!({"from": iso(from), "to": iso_opt(to)})
-}
-
-#[derive(Debug, Clone)]
-pub struct ExportRequest {
-    pub origin_namespace: String,
-    pub package_kind: String, // snapshot | incremental | filtered_subset | redacted_skill_pack | dr_clone
-    pub identity_policy: String,
-    pub redaction_profile: String,
-    pub include_vectors: bool,
-    pub pinned_model_profiles: Vec<Value>,
-}
-
-pub struct ExportedBundle {
-    pub files: BTreeMap<String, Vec<u8>>,
-    pub manifest: Value,
-    pub report: Value,
-}
-
-
-fn encode_subject_refs(raw: Vec<String>) -> Vec<String> {
-    let mut seen = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for s in raw {
-        let mapped = if uuid::Uuid::parse_str(&s).is_ok() {
-            format!("entity:{s}")
-        } else if !s.is_empty() && s.len() <= 120 && s.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
-            && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-')) {
-            s.clone()
-        } else {
-            let clean: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | ':' | '-') { c } else { '-' }).collect();
-            format!("subj:{clean}").chars().take(128).collect()
-        };
-        if seen.insert(mapped.clone()) {
-            out.push(mapped);
-        }
-    }
-    out
-}
-
-pub fn jsonl_bytes(rows: &[Value]) -> Vec<u8> {
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    let mut s = String::new();
-    for r in rows {
-        s.push_str(&serde_json::to_string(r).unwrap_or_else(|_| "{}".into()));
-        s.push('\n');
-    }
-    s.into_bytes()
-}
+pub use memtrace_bundle::bundle::{
+    iso, iso_micros, iso_opt, jsonl_bytes, ExportRequest, ExportedBundle, RECORD_FILES,
+};
+use memtrace_bundle::bundle::{encode_subject_refs, iv_json, normalize_entity_type};
 
 #[allow(clippy::too_many_arguments)]
 pub fn build_manifest_and_files(
-    mut record_rows: BTreeMap<String, Vec<Value>>,
+    record_rows: BTreeMap<String, Vec<Value>>,
     extra_files: BTreeMap<String, Vec<u8>>,
     req: &ExportRequest,
     space_id: Uuid,
@@ -126,159 +32,12 @@ pub fn build_manifest_and_files(
     signing_private_pem: Option<&str>,
     redaction_loss_report: Option<Value>,
 ) -> MResult<ExportedBundle> {
-    let mut files = BTreeMap::new();
-    let mut manifest_files = Vec::new();
-
-    for (fname, rtype) in RECORD_FILES {
-        let rel = format!("records/{fname}");
-        let key = format!("mt:{rtype}");
-        let rows = record_rows.remove(&key).unwrap_or_default();
-        let bytes = jsonl_bytes(&rows);
-        let row_count = rows.len();
-        let sha = sha_tag(&bytes);
-        manifest_files.push(json!({
-            "path": rel,
-            "sha256": sha,
-            "uncompressed_bytes": bytes.len() as u64,
-            "row_count": row_count,
-        }));
-        files.insert(rel, bytes);
-    }
-
-    if let Some(loss) = redaction_loss_report {
-        let rel = "records/redaction_loss_report.json".to_string();
-        let bytes = serde_json::to_vec_pretty(&loss).unwrap_or_default();
-        let sha = sha_tag(&bytes);
-        manifest_files.push(json!({"path": rel, "sha256": sha, "uncompressed_bytes": bytes.len() as u64, "row_count": null}));
-        files.insert(rel, bytes);
-    }
-
-    for (rel, bytes) in extra_files {
-        if !valid_member_path(&rel) {
-            return Err(StoreError::business("MT-PKG-PATH-001", format!("extra file path '{rel}' is not a manifest-valid member path")));
-        }
-        let sha = sha_tag(&bytes);
-        manifest_files.push(json!({"path": rel, "sha256": sha, "uncompressed_bytes": bytes.len() as u64, "row_count": null}));
-        files.insert(rel, bytes);
-    }
-
-    manifest_files.sort_by(|a, b| a["path"].as_str().unwrap_or("").cmp(b["path"].as_str().unwrap_or("")));
-
-    let emb_models = if req.pinned_model_profiles.is_empty() {
-        let d = memtrace_store::embed::EmbeddingProfile::local_default();
-        vec![d.to_manifest_json()]
-    } else {
-        req.pinned_model_profiles.clone()
-    };
-
-    let mut manifest = json!({
-        "format": {"major": 1, "minor": 0, "min_reader": "1.0.0"},
-        "package_id": Uuid::now_v7(),
-        "package_kind": req.package_kind,
-        "created_at": iso(Utc::now()),
-        "producer": {"name": "memtrace", "version": env!("CARGO_PKG_VERSION")},
-        "source": {
-            "origin_namespace": origin_namespace,
-            "space_id": space_id,
-            "branch_id": branch_id,
-            "from_commit_id": from_commit_id,
-            "to_commit_id": to_commit_id,
-            "exported_at": iso(Utc::now()),
-        },
-        "identity_policy": req.identity_policy,
-        "schema_version": 1,
-        "ontology_version": "1",
-        "embedding_models": emb_models,
-        "files": manifest_files,
-        "integrity": {
-            "canonicalization": "RFC8785-JCS",
-            "hash_algorithm": "SHA-256",
-            "signature": {"type": "none"},
-        },
-        "dependency_closure": {
-            "mode": if req.package_kind == "incremental" { "commit_delta" } else if req.package_kind == "filtered_subset" || req.package_kind == "redacted_skill_pack" { "root_closure_with_stubs" } else { "full_snapshot" },
-            "includes_raw_episodes": !redacted_present(&record_rows, &files),
-            "omitted_evidence_count": 0,
-        },
-        "policy": {
-            "redaction_profile": req.redaction_profile,
-            "contains_scripts": false,
-            "contains_raw_episodes": true,
-            "pii_redacted": false,
-        },
-        "required_features": [],
-    });
-
-    if req.redaction_profile != "none" {
-        manifest["policy"]["pii_redacted"] = json!(true);
-        manifest["policy"]["contains_raw_episodes"] = json!(req.redaction_profile == "none");
-        if let Some(extra_loss) = loss_summary_from_files(&files) {
-            manifest["dependency_closure"]["omitted_evidence_count"] = json!(extra_loss);
-        }
-    }
-
-    if let Some(priv_pem) = signing_private_pem {
-        // Reconstruct public PEM from private PEM deterministically.
-        let kp = memtrace_core::signing::keypair_from_private_pem(priv_pem)
-            .map_err(|e| StoreError::invalid_params(format!("invalid signing key PEM: {e}")))?;
-        let pub_pem = kp.public_key_pem.clone();
-        let key_id = key_id_from_public_pem(&pub_pem).map_err(StoreError::from)?;
-        manifest["integrity"]["signature"] = json!({
-            "type": "ed25519",
-            "key_id": key_id,
-            "public_key_pem": pub_pem,
-            "detached_signature_path": "signatures/manifest.sig",
-        });
-        let sig_bytes = sign_manifest(priv_pem, &manifest).map_err(StoreError::from)?;
-        files.insert("signatures/manifest.sig".to_string(), sig_bytes);
-    }
-
-    let manifest_bytes = {
-        let mut b = serde_json::to_vec_pretty(&manifest).unwrap_or_default();
-        b.push(b'\n');
-        b
-    };
-    files.insert("mtrace-manifest.json".to_string(), manifest_bytes.clone());
-
-    let mut paths_to_hash: Vec<String> = vec!["mtrace-manifest.json".to_string()];
-    for mf in manifest["files"].as_array().into_iter().flatten() {
-        paths_to_hash.push(mf["path"].as_str().unwrap_or("").to_string());
-    }
-    paths_to_hash.sort();
-    let mut checksum_lines = String::new();
-    for p in &paths_to_hash {
-        let data = files.get(p).ok_or_else(|| StoreError::internal(format!("manifest-tracked file missing in bundle: {p}")))?;
-        checksum_lines.push_str(&format!("{}  {}\n", sha256_hex(data), p));
-    }
-    files.insert("checksums.sha256".to_string(), checksum_lines.into_bytes());
-
-    let files_count = manifest["files"].as_array().map(|a| a.len()).unwrap_or(0);
-    let signed_flag = signing_private_pem_present(&files);
-    Ok(ExportedBundle {
-        files,
-        manifest,
-        report: json!({
-            "package_kind": req.package_kind,
-            "files_count": files_count,
-            "signed": signed_flag,
-        }),
-    })
+    memtrace_bundle::bundle::build_manifest_and_files(
+        record_rows, extra_files, req, space_id, branch_id, from_commit_id, to_commit_id,
+        origin_namespace, signing_private_pem, redaction_loss_report,
+    )
+    .map_err(StoreError::from)
 }
-
-fn redacted_present(_records: &BTreeMap<String, Vec<Value>>, files: &BTreeMap<String, Vec<u8>>) -> bool {
-    files.contains_key("records/redaction_loss_report.json")
-}
-
-fn loss_summary_from_files(files: &BTreeMap<String, Vec<u8>>) -> Option<i64> {
-    let b = files.get("records/redaction_loss_report.json")?;
-    let v: Value = serde_json::from_slice(b).ok()?;
-    Some(v.get("omitted_evidence_count").and_then(Value::as_i64).unwrap_or(0))
-}
-
-fn signing_private_pem_present(files: &BTreeMap<String, Vec<u8>>) -> bool {
-    files.contains_key("signatures/manifest.sig")
-}
-
 
 #[allow(clippy::too_many_arguments)]
 pub async fn export_space_to_bundle(
@@ -307,6 +66,7 @@ engine: &Engine,
     let redact_profile = req.redaction_profile.clone();
     let include_vectors = req.include_vectors;
 
+    let blob_tenant_id = auth.tenant_id;
     let (record_rows, extra_files, loss_report, to_cid_final, from_cid_final) =
         engine.store.run_in_tenant_tx(auth, |mut tx| {
             Box::pin(async move {
@@ -492,7 +252,13 @@ engine: &Engine,
                                 // Load external blob into package if present on disk.
                                 let hex_p = bs.trim_start_matches("sha256:");
                                 let disk_p = blob_dir.join("blobs/sha256").join(hex_p);
-                                if let Ok(bytes) = std::fs::read(&disk_p) {
+                                let b_opt = match std::fs::read(&disk_p) {
+                                    Ok(b) => Some(b),
+                                    Err(_) => {
+                                        crate::s3_store::get_transfer_object(engine.store.clone(), engine.config.s3.clone(), "blob".into(), blob_tenant_id, hex_p.to_string()).await?
+                                    }
+                                };
+                                if let Some(bytes) = b_opt {
                                     extra_files.insert(format!("blobs/sha256/{hex_p}"), bytes);
                                 } else {
                                     return Err(StoreError::business("MTX-BLOB-MISSING", format!("referenced blob {bs} not found on storage")));
@@ -543,49 +309,17 @@ engine: &Engine,
                     let ev_rows = sqlx::query(
                         "SELECT branch_id, assertion_id, event_seq, revision_id, state, tx_from FROM branch_assertion_events WHERE space_id=$1 ORDER BY branch_id, assertion_id, event_seq",
                     ).bind(space_id).fetch_all(&mut *conn).await?;
-                    #[allow(clippy::type_complexity)]
-                    let mut groups: BTreeMap<(Uuid, Uuid), Vec<(i64, Option<Uuid>, String, DateTime<Utc>)>> = BTreeMap::new();
-                    for ev in &ev_rows {
-                        groups.entry((ev.get("branch_id"), ev.get("assertion_id"))).or_default()
-                            .push((ev.get("event_seq"), ev.get("revision_id"), ev.get("state"), ev.get("tx_from")));
-                    }
-                    let mut needed_rev_ids: BTreeSet<Uuid> = BTreeSet::new();
                     let is_incr = pkg_kind == "incremental";
-                    for ((b_id, aid), list) in &groups {
-                        for (i, (seq, rid, st, txf)) in list.iter().enumerate() {
-                            let include = if is_incr {
-                                *b_id == branch_id && *seq > from_ls && *seq <= to_ls
-                            } else {
-                                // Snapshot: export intervals on branches up to selected head; for other branches keep up to their head.
-                                *b_id != branch_id || *seq <= to_ls
-                            };
-                            if !include {
-                                continue;
-                            }
-                            let (next_seq, tx_to_final) = if is_incr {
-                                let horizon_next = to_ls + 1;
-                                let raw_next = list.get(i + 1).map(|x| x.0);
-                                let ns = raw_next.map(|n| n.min(horizon_next)).unwrap_or(horizon_next);
-                                let tto = if raw_next.map(|n| n > to_ls).unwrap_or(true) {
-                                    None
-                                } else {
-                                    list.get(i + 1).map(|x| x.3).filter(|nt| *nt > *txf)
-                                };
-                                (Some(ns.max(seq + 1)), tto)
-                            } else {
-                                (list.get(i + 1).map(|x| x.0), list.get(i + 1).map(|x| x.3).filter(|nt| *nt > *txf))
-                            };
-                            map.get_mut("mt:branch_history_entry").unwrap().push(json!({
-                                "record_type": "branch_history_entry", "record_version": 1,
-                                "branch_id": b_id, "assertion_id": aid, "revision_id": rid, "state": st,
-                                "local_seq_from": seq, "local_seq_to": next_seq,
-                                "tx_from": iso_micros(*txf), "tx_to": tx_to_final.map(iso_micros),
-                            }));
-                            if let Some(r) = rid {
-                                needed_rev_ids.insert(*r);
-                            }
-                        }
-                    }
+                    let bh_events: Vec<memtrace_bundle::bundle::BranchEventInput> = ev_rows.iter().map(|ev| memtrace_bundle::bundle::BranchEventInput {
+                        branch_id: ev.get("branch_id"),
+                        assertion_id: ev.get("assertion_id"),
+                        event_seq: ev.get("event_seq"),
+                        revision_id: ev.get("revision_id"),
+                        state: ev.get("state"),
+                        tx_from: ev.get("tx_from"),
+                    }).collect();
+                    let (bh_rows, needed_rev_ids) = memtrace_bundle::bundle::fold_branch_history(&bh_events, branch_id, from_ls, to_ls, &pkg_kind);
+                    map.get_mut("mt:branch_history_entry").unwrap().extend(bh_rows);
 
                     if is_incr {
                         for rid in &needed_rev_ids {
@@ -704,7 +438,13 @@ engine: &Engine,
                                     if let Some(sha) = sf.get("sha256").and_then(Value::as_str) {
                                         let hp = sha.trim_start_matches("sha256:");
                                         let disk_p = blob_dir.join("blobs/sha256").join(hp);
-                                        if let Ok(bytes) = std::fs::read(&disk_p) {
+                                        let b_opt = match std::fs::read(&disk_p) {
+                                            Ok(b) => Some(b),
+                                            Err(_) => {
+                                                crate::s3_store::get_transfer_object(engine.store.clone(), engine.config.s3.clone(), "blob".into(), blob_tenant_id, hp.to_string()).await.ok().flatten()
+                                            }
+                                        };
+                                        if let Some(bytes) = b_opt {
                                             extra_files.insert(format!("blobs/sha256/{hp}"), bytes);
                                         }
                                     }

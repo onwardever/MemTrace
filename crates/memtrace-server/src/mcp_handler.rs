@@ -239,7 +239,7 @@ impl MemTraceMcp {
             let rows: Vec<(String, String, i32, Value)> = self
                 .state
                 .store
-                .run_in_tenant_tx(&eff_auth, |mut tx| {
+                .run_space_tx(sid, &eff_auth, |mut tx| {
                     Box::pin(async move {
                         let res: SResult<Vec<(String, String, i32, Value)>> = (async {
                             let conn: &mut sqlx::PgConnection = &mut tx;
@@ -333,7 +333,7 @@ impl MemTraceMcp {
             let items: Vec<(String, String, Option<String>)> = self
                 .state
                 .store
-                .run_in_tenant_tx(&eff_auth, |mut tx| {
+                .run_space_tx(sid, &eff_auth, |mut tx| {
                     Box::pin(async move {
                         let res: SResult<Vec<(String, String, Option<String>)>> = (async {
                             let conn: &mut sqlx::PgConnection = &mut tx;
@@ -395,7 +395,7 @@ impl MemTraceMcp {
                     let counts: Value = self
                         .state
                         .store
-                        .run_in_tenant_tx(&eff_auth, |mut tx| {
+                        .run_space_tx(sid, &eff_auth, |mut tx| {
                             Box::pin(async move {
                                 let res: SResult<Value> = (async {
                                     let conn: &mut sqlx::PgConnection = &mut tx;
@@ -418,7 +418,7 @@ impl MemTraceMcp {
                     let row: Option<RevisionResourceRow> = self
                         .state
                         .store
-                        .run_in_tenant_tx(&eff_auth, |mut tx| {
+                        .run_space_tx(sid, &eff_auth, |mut tx| {
                             Box::pin(async move {
                                 let res: SResult<Option<RevisionResourceRow>> = (async {
                                     let conn: &mut sqlx::PgConnection = &mut tx;
@@ -467,7 +467,7 @@ impl MemTraceMcp {
                     let j: Option<Value> = self
                         .state
                         .store
-                        .run_in_tenant_tx(&eff_auth, |mut tx| {
+                        .run_space_tx(sid, &eff_auth, |mut tx| {
                             Box::pin(async move {
                                 let res: SResult<Option<Value>> = (async {
                                     let conn: &mut sqlx::PgConnection = &mut tx;
@@ -505,7 +505,7 @@ impl MemTraceMcp {
                     let row: Option<Value> = self
                         .state
                         .store
-                        .run_in_tenant_tx(&eff_auth, |mut tx| {
+                        .run_space_tx(sid, &eff_auth, |mut tx| {
                             Box::pin(async move {
                                 let res: SResult<Option<Value>> = (async {
                                     let conn: &mut sqlx::PgConnection = &mut tx;
@@ -541,7 +541,7 @@ impl MemTraceMcp {
                 let row: Option<(Value, String)> = self
                     .state
                     .store
-                    .run_in_tenant_tx(&eff_auth, |mut tx| {
+                    .run_space_tx(sid, &eff_auth, |mut tx| {
                         Box::pin(async move {
                             let res = (async {
                                 let conn: &mut sqlx::PgConnection = &mut tx;

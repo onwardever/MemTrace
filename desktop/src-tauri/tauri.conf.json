@@ -1,0 +1,33 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MemTrace Personal",
+  "version": "0.1.0",
+  "identifier": "com.memtrace.personal",
+  "build": {
+    "frontendDist": "../../web/personal/dist",
+    "devUrl": "http://127.0.0.1:1420",
+    "beforeBuildCommand": ""
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico",
+      "icons/icon.icns"
+    ],
+    "publisher": "MemTrace",
+    "category": "Productivity",
+    "shortDescription": "MemTrace Personal local memory",
+    "longDescription": "Local-first long-term memory for your AI tools, with embedded Web UI and MCP stdio/HTTP."
+  }
+}

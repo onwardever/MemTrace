@@ -14,6 +14,22 @@ use crate::error::{StoreError, SResult};
 pub const MIGRATION_0001: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0001_initial_draft.sql"));
 pub const MIGRATION_0002: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0002_runtime_extensions.sql"));
 pub const MIGRATION_0003: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0003_security_and_branch_episodes.sql"));
+pub const MIGRATION_0004: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0004_reliability_and_sharding.sql"));
+pub const MIGRATION_0005: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0005_consolidation_and_recall_indexes.sql"));
+pub const MIGRATION_0006: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0006_non_superuser_connect_grants.sql"));
+
+#[derive(Clone)]
+pub struct ShardPools {
+    pub app_pool: PgPool,
+    pub admin_pool: PgPool,
+}
+
+#[derive(Clone)]
+pub struct SpacePoolCacheEntry {
+    pub pools: ShardPools,
+    pub is_local: bool,
+    pub epoch: u64,
+}
 
 #[derive(Clone, Debug)]
 pub struct StoreConfig {
@@ -43,6 +59,10 @@ pub struct Store {
     pub app_pool: PgPool,
     pub ticket_key: Vec<u8>,
     pub config: StoreConfig,
+    pub space_pool_cache: moka::sync::Cache<String, SpacePoolCacheEntry>,
+    pub shard_pools: std::sync::Arc<tokio::sync::RwLock<std::collections::HashMap<String, ShardPools>>>,
+    pub shard_pool_init_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
+    pub space_pool_epoch: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Store {
@@ -65,7 +85,9 @@ impl Store {
             .connect_with(admin_opts.clone())
             .await?;
 
-        ensure_roles_and_migrations(&admin_pool, &admin_opts).await?;
+        if !all_migrations_applied(&admin_pool).await? {
+            ensure_roles_and_migrations(&admin_pool, &admin_opts).await?;
+        }
 
         let hmac_key = match &config.hmac_key_hex {
             Some(h) => hex_decode(h)?,
@@ -110,11 +132,36 @@ impl Store {
             .connect_with(app_opts)
             .await?;
 
-        Ok(Arc::new(Self { admin_pool, app_pool, ticket_key: hmac_key, config }))
+        let space_pool_cache = moka::sync::Cache::builder()
+            .max_capacity(50_000)
+            .time_to_live(Duration::from_secs(2))
+            .build();
+
+        Ok(Arc::new(Self {
+            admin_pool,
+            app_pool,
+            ticket_key: hmac_key,
+            config,
+            space_pool_cache,
+            shard_pools: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            shard_pool_init_lock: std::sync::Arc::new(tokio::sync::Mutex::new(())),
+            space_pool_epoch: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(1)),
+        }))
     }
 
     pub async fn migrate(&self) -> SResult<Vec<String>> {
+        if all_migrations_applied(&self.admin_pool).await? {
+            return Ok(Vec::new());
+        }
         run_migrations(&self.admin_pool).await
+    }
+
+    pub fn invalidate_space_pool_cache(&self, space_id: Uuid) {
+        self.space_pool_cache.invalidate(&space_id.to_string());
+    }
+
+    pub fn invalidate_all_space_pool_caches(&self) {
+        self.space_pool_epoch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub async fn run_in_tenant_tx<T, F, Fut>(&self, auth: &AuthContext, make_fut: F) -> SResult<T>
@@ -123,6 +170,55 @@ impl Store {
         Fut: std::future::Future<Output = (sqlx::Transaction<'static, sqlx::Postgres>, SResult<T>)> + Send,
     {
         let mut tx = self.app_pool.begin().await?;
+        let ticket = auth.mint_ticket(&self.ticket_key, 120)?;
+        sqlx::query("SELECT set_config('app.authz_ticket', $1, true)")
+            .bind(&ticket)
+            .execute(&mut *tx)
+            .await?;
+        let (tx_back, res) = make_fut(tx).await;
+        match res {
+            Ok(val) => {
+                tx_back.commit().await?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = tx_back.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    pub async fn run_space_tx<T, F, Fut>(&self, space_id: Uuid, auth: &AuthContext, make_fut: F) -> SResult<T>
+    where
+        F: FnOnce(sqlx::Transaction<'static, sqlx::Postgres>) -> Fut,
+        Fut: std::future::Future<Output = (sqlx::Transaction<'static, sqlx::Postgres>, SResult<T>)> + Send,
+    {
+        let (pools, _) = self.resolve_space_pool_set(space_id).await?;
+        let mut tx = pools.app_pool.begin().await?;
+        let ticket = auth.mint_ticket(&self.ticket_key, 120)?;
+        sqlx::query("SELECT set_config('app.authz_ticket', $1, true)")
+            .bind(&ticket)
+            .execute(&mut *tx)
+            .await?;
+        let (tx_back, res) = make_fut(tx).await;
+        match res {
+            Ok(val) => {
+                tx_back.commit().await?;
+                Ok(val)
+            }
+            Err(e) => {
+                let _ = tx_back.rollback().await;
+                Err(e)
+            }
+        }
+    }
+
+    pub async fn run_tx_on_pool<T, F, Fut>(&self, pool: &PgPool, auth: &AuthContext, make_fut: F) -> SResult<T>
+    where
+        F: FnOnce(sqlx::Transaction<'static, sqlx::Postgres>) -> Fut,
+        Fut: std::future::Future<Output = (sqlx::Transaction<'static, sqlx::Postgres>, SResult<T>)> + Send,
+    {
+        let mut tx = pool.begin().await?;
         let ticket = auth.mint_ticket(&self.ticket_key, 120)?;
         sqlx::query("SELECT set_config('app.authz_ticket', $1, true)")
             .bind(&ticket)
@@ -165,7 +261,7 @@ impl Store {
     }
 }
 
-async fn ensure_roles_and_migrations(admin_pool: &PgPool, admin_opts: &PgConnectOptions) -> SResult<()> {
+pub(crate) async fn ensure_roles_and_migrations(admin_pool: &PgPool, admin_opts: &PgConnectOptions) -> SResult<()> {
     // PG advisory lock tags include dbid: locks taken in different databases do not exclude each other.
     // Lock in the shared maintenance database `postgres` via a dedicated session-level lock so callers
     // connecting to distinct fresh databases on the same cluster mutually exclude during role creation and migrations.
@@ -227,7 +323,28 @@ async fn ensure_roles_and_migrations(admin_pool: &PgPool, admin_opts: &PgConnect
     Err(last_err.unwrap_or_else(|| StoreError::internal("failed to initialize roles/migrations")))
 }
 
-async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {
+async fn all_migrations_applied(pool: &PgPool) -> SResult<bool> {
+        let has_t: bool = sqlx::query_scalar("SELECT to_regclass('public._memtrace_migrations') IS NOT NULL")
+            .fetch_one(pool).await?;
+        if !has_t {
+            return Ok(false);
+        }
+        let versions: Vec<String> = ALL_MIGRATIONS.iter().map(|(v, _)| (*v).to_string()).collect();
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM public._memtrace_migrations WHERE version = ANY($1)")
+            .bind(&versions).fetch_one(pool).await?;
+        Ok(n >= ALL_MIGRATIONS.len() as i64)
+    }
+
+pub(crate) const ALL_MIGRATIONS: &[(&str, &str)] = &[
+    ("0001_initial_draft", MIGRATION_0001),
+    ("0002_runtime_extensions", MIGRATION_0002),
+    ("0003_security_and_branch_episodes", MIGRATION_0003),
+    ("0004_reliability_and_sharding", MIGRATION_0004),
+    ("0005_consolidation_and_recall_indexes", MIGRATION_0005),
+    ("0006_non_superuser_connect_grants", MIGRATION_0006),
+];
+
+pub(crate) async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {
     let mut applied = Vec::new();
     let mut tx = admin_pool.begin().await?;
     sqlx::query("SELECT pg_advisory_xact_lock(772314001)").execute(&mut *tx).await?;
@@ -235,11 +352,7 @@ async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {
         .execute(&mut *tx)
         .await?;
 
-    for (version, sql) in [
-        ("0001_initial_draft", MIGRATION_0001),
-        ("0002_runtime_extensions", MIGRATION_0002),
-        ("0003_security_and_branch_episodes", MIGRATION_0003),
-    ] {
+    for &(version, sql) in ALL_MIGRATIONS.iter() {
         let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM public._memtrace_migrations WHERE version = $1)")
             .bind(version)
             .fetch_one(&mut *tx)

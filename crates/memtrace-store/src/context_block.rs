@@ -36,7 +36,7 @@ impl Engine {
             return Err(StoreError::invalid_params("token_limit must be positive"));
         }
 
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -99,7 +99,7 @@ Box::pin(async move {
 
     pub async fn list_context_blocks(&self, auth: &AuthContext, space_id: Uuid) -> SResult<Vec<Value>> {
         self.ensure_space_access(auth, space_id, ScopeName::Read).await?;
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -138,7 +138,7 @@ Box::pin(async move {
 
     pub async fn create_collection(&self, auth: &AuthContext, space_id: Uuid, parent_id: Option<Uuid>, name: &str, l0: Option<String>, l1: Option<String>) -> SResult<Value> {
         self.ensure_space_access(auth, space_id, ScopeName::Write).await?;
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             let l0_c = l0.clone();
             let l1_c = l1.clone();
@@ -172,7 +172,7 @@ Box::pin(async move {
     pub async fn link_item_collection(&self, auth: &AuthContext, space_id: Uuid, collection_id: Uuid, item_kind: &str, item_id: Uuid) -> SResult<()> {
         self.ensure_space_access(auth, space_id, ScopeName::Write).await?;
         let ik = item_kind.to_string();
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -192,7 +192,7 @@ Box::pin(async move {
 
     pub async fn collection_subtree_items(&self, auth: &AuthContext, space_id: Uuid, collection_id: Uuid) -> SResult<Vec<(String, Uuid)>> {
         self.ensure_space_access(auth, space_id, ScopeName::Read).await?;
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {

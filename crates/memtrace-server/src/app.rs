@@ -59,6 +59,9 @@ pub fn transfer_config_for(cfg: &MemTraceConfig) -> TransferConfig {
         pinned_signer_key_ids: pinned,
         allow_unsigned_import: cfg.allow_unsigned_import,
         age_passphrase: cfg.age_passphrase.clone(),
+        s3: cfg.s3.clone(),
+        transfer_allow_private_http: cfg.transfer_allow_private_http,
+        transfer_allowed_http_hosts: cfg.transfer_allowed_http_hosts.clone(),
         ..TransferConfig::default()
     }
 }
@@ -70,11 +73,17 @@ pub async fn build_runtime(mut cfg: MemTraceConfig, run_migrations: bool) -> any
 }
 
 pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, run_migrations: bool) -> anyhow::Result<Arc<AppState>> {
+    cfg.validate_console()?;
     if cfg.listen_is_non_loopback_and_unauthenticated() {
         anyhow::bail!("non-loopback listen address requires token/JWT auth configured");
     }
     if run_migrations {
         store.migrate().await?;
+        match store.ensure_shard_databases_migrated().await {
+            Ok(n) if n > 0 => tracing::info!(shard_databases = n, "migrated registered shard databases"),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(code = %e.code, error = %e.message, "shard database migration pass failed; spaces on unreachable shards will report errors until migrated"),
+        }
     }
 
     let embedder: Arc<dyn EmbeddingProvider> = if let Some(base) = &cfg.embedding_base_url {
@@ -112,6 +121,11 @@ pub async fn build_runtime_with_store(cfg: MemTraceConfig, store: Arc<Store>, ru
         default_tenant_id: cfg.default_tenant_id,
         hnsw_ef_search: cfg.hnsw_ef_search,
         max_partial_hnsw_indexes: cfg.max_partial_hnsw_indexes,
+        s3: cfg.s3.clone(),
+        consolidate_interval_seconds: cfg.consolidate_interval_seconds,
+        consolidate_min_new_changes: cfg.consolidate_min_new_changes,
+        consolidate_auto_mode: cfg.consolidate_auto_mode.clone(),
+        recall_candidate_pool_limit: cfg.recall_candidate_pool_limit,
         ..EngineConfig::default()
     };
     let engine = Engine::new(store.clone(), embedder, llm, ecfg);

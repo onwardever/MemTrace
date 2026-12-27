@@ -4,6 +4,7 @@ export interface MemTraceClientOptions {
   timeoutMs?: number;
   maxRetries?: number;
   autoIdempotency?: boolean;
+  retryOnWriteFenced?: boolean;
   toolManifest?: Array<Record<string, unknown> | string> | (() => Array<Record<string, unknown> | string>) | null;
   defaultSpaceId?: string | null;
 }

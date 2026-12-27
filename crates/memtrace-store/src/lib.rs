@@ -1,6 +1,8 @@
 pub mod authz;
 pub mod branch;
 pub mod commits;
+pub mod console;
+pub mod consolidate_sched;
 pub mod context_block;
 pub mod embed;
 pub mod engine;
@@ -13,6 +15,7 @@ pub mod ops;
 pub mod pool;
 pub mod proc;
 pub mod recall;
+pub mod rebalance;
 pub mod search_text;
 pub mod sharding;
 pub mod spaces;

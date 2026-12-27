@@ -244,6 +244,14 @@ pub enum SpaceAction {
     List,
     Export(TransferExportArgs),
     Import(TransferImportArgs),
+    Rebalance {
+        #[arg(long)]
+        space_id: Uuid,
+        #[arg(long)]
+        target_shard_group: i32,
+        #[arg(long)]
+        principal: Option<String>,
+    },
 }
 
 fn init_tracing(default_filter: &str) {
@@ -256,7 +264,10 @@ fn init_tracing(default_filter: &str) {
 }
 
 fn load_cfg(cli: &Cli) -> anyhow::Result<MemTraceConfig> {
-    let mut cfg = match &cli.config {
+    let cfg_path = cli.config.clone().or_else(|| {
+        std::env::var("MEMTRACE_CONFIG").ok().filter(|s| !s.trim().is_empty()).map(PathBuf::from)
+    });
+    let mut cfg = match &cfg_path {
         Some(p) => MemTraceConfig::from_toml_file(p)?,
         None => MemTraceConfig::default(),
     };
@@ -425,7 +436,8 @@ pub async fn run_with_cli(cli: Cli) -> anyhow::Result<()> {
             ensure_database_exists(&cfg.database_url).await?;
             let store = Store::connect(store_config_for(&cfg)).await?;
             let applied = store.migrate().await?;
-            print_json(&json!({"ok": true, "applied": applied, "database": redact_db_url(&cfg.database_url)}))?;
+            let shard_databases_migrated = store.ensure_shard_databases_migrated().await?;
+            print_json(&json!({"ok": true, "applied": applied, "database": redact_db_url(&cfg.database_url), "shard_databases_migrated": shard_databases_migrated}))?;
             return Ok(());
         }
         Commands::Doctor => {
@@ -585,6 +597,12 @@ pub async fn run_with_cli(cli: Cli) -> anyhow::Result<()> {
                 let state = build_runtime_with_store(cfg.clone(), store_only.clone(), false).await?;
                 let auth = cli_auth(&cfg, principal.as_deref());
                 let out = state.engine.create_space(&auth, kind, &json!({})).await?;
+                print_json(&out)?;
+            }
+            SpaceAction::Rebalance { space_id, target_shard_group, principal } => {
+                let state = build_runtime_with_store(cfg.clone(), store_only.clone(), false).await?;
+                let auth = cli_auth(&cfg, principal.as_deref());
+                let out = state.engine.rebalance_space(&auth, *space_id, *target_shard_group).await?;
                 print_json(&out)?;
             }
             SpaceAction::List => {

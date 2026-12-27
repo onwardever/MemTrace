@@ -7,6 +7,7 @@ pub mod bundle;
 pub mod crypto;
 pub mod oci;
 pub mod parquet_io;
+pub mod s3_store;
 pub mod transfer;
 pub mod verify;
 

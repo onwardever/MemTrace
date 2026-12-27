@@ -18,13 +18,24 @@ pub async fn run_doctor(store: Arc<Store>) -> anyhow::Result<(bool, Value)> {
         checks.push(json!({"name": name, "ok": ok, "detail": detail}));
     };
 
-    let ver_row = sqlx::query("SELECT current_setting('server_version') AS ver, version() AS full, current_setting('shared_preload_libraries') AS preloads")
+    let server_version: String = sqlx::query_scalar("SELECT current_setting('server_version')")
         .fetch_one(&store.admin_pool)
         .await?;
-    let server_version: String = ver_row.try_get("ver")?;
-    let preloads: String = ver_row.try_get("preloads")?;
-    push_check("postgres_version_supported", server_version.starts_with("17.") || server_version.starts_with("18."), json!({"server_version": server_version, "shared_preload_libraries": preloads}));
-    push_check("pg_textsearch_preloaded", preloads.split(',').any(|s| s.trim() == "pg_textsearch"), json!({"preloads": preloads}));
+    let preloads_opt: Option<String> = sqlx::query_scalar::<_, String>("SELECT current_setting('shared_preload_libraries', true)")
+        .fetch_one(&store.admin_pool).await.ok();
+    let (preloads_label, preloaded_ok) = match &preloads_opt {
+        Some(p) => (p.clone(), p.split(',').any(|s| s.trim() == "pg_textsearch")),
+        None => {
+            let probe = sqlx::query_scalar::<_, String>("SELECT to_bm25query('doctor_preload_probe', 'idx_search_documents_bm25')::text")
+                .fetch_one(&store.admin_pool).await;
+            match probe {
+                Ok(s) if s.starts_with("pg_textsearch") => ("<GUC restricted; functional bm25 probe ok>".to_string(), true),
+                _ => ("<GUC restricted; functional bm25 probe failed>".to_string(), false),
+            }
+        }
+    };
+    push_check("postgres_version_supported", server_version.starts_with("17.") || server_version.starts_with("18."), json!({"server_version": server_version, "shared_preload_libraries": preloads_label}));
+    push_check("pg_textsearch_preloaded", preloaded_ok, json!({"preloads": preloads_label, "guc_visible": preloads_opt.is_some()}));
 
     let exts: Vec<(String, String)> = sqlx::query_as("SELECT extname, extversion FROM pg_extension ORDER BY extname")
         .fetch_all(&store.admin_pool)

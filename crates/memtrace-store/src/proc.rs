@@ -1,5 +1,5 @@
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde_json::{json, Value};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
@@ -14,48 +14,65 @@ use crate::engine::Engine;
 use crate::error::{StoreError, SResult};
 use crate::search_text::to_index_terms;
 
-pub struct ProcVersionSpec {
-    pub procedure_id: Uuid,
-    pub name: String,
-    pub display_description: String,
-    pub kind: String,
-    pub status: String,
-    pub risk_tier: String,
-    pub origin_trust_tier: String,
-    pub target_role: String,
-    pub scope: Value,
-    pub rule: Option<Value>,
-    pub workflow: Option<Value>,
-    pub skill_manifest: Option<Value>,
-    pub derived_from_revision_ids: Vec<Uuid>,
-    pub derived_from_episode_ids: Vec<Uuid>,
-    pub activation: Option<Value>,
-    pub valid_from: DateTime<Utc>,
-    pub valid_to: Option<DateTime<Utc>>,
-}
+pub use memtrace_core::procedure::{normalize_procedure_activation, procedure_to_item, ProcVersionSpec};
 
-pub fn procedure_to_item(space_id: Uuid, pv: &Value, binding_status: Option<&str>) -> Value {
-    let vid = pv.get("procedure_version_id").and_then(Value::as_str).unwrap_or("");
-    let desc = pv.get("display_description").and_then(Value::as_str).unwrap_or("");
-    let name = pv.get("name").and_then(Value::as_str).unwrap_or("");
-    let kind = pv.get("kind").and_then(Value::as_str).unwrap_or("rule");
-    let detail = match kind {
-        "rule" => serde_json::to_string(&pv.get("rule").cloned().unwrap_or(Value::Null)).unwrap_or_default(),
-        "workflow" => serde_json::to_string(&pv.get("workflow").cloned().unwrap_or(Value::Null)).unwrap_or_default(),
-        _ => String::new(),
-    };
-    let mut o = json!({
-        "uri": format!("memtrace://spaces/{space_id}/procedure_versions/{vid}"),
-        "space_id": space_id,
-        "item_kind": "procedural",
-        "text": format!("[{name}] {desc}\n{detail}"),
-        "procedure_version_id": vid,
-        "status": pv.get("status").and_then(Value::as_str).unwrap_or("candidate"),
-    });
-    if let Some(b) = binding_status {
-        o["binding_status"] = json!(b);
+pub async fn set_procedure_status_in_tx(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    pvid: Uuid,
+    target_status: &str,
+    activation: Option<Value>,
+    principal_id: &str,
+) -> SResult<Value> {
+    let row = sqlx::query("SELECT procedure_id, risk_tier, origin_trust_tier, status FROM procedure_versions WHERE space_id=$1 AND procedure_version_id=$2 FOR UPDATE")
+        .bind(space_id).bind(pvid).fetch_optional(&mut *conn).await?
+        .ok_or_else(|| StoreError::not_found("procedure version not found"))?;
+    let proc_id: Uuid = row.try_get("procedure_id")?;
+    let risk: String = row.try_get("risk_tier")?;
+    let trust: String = row.try_get("origin_trust_tier")?;
+    if target_status == "active" {
+        let act = activation.clone().unwrap_or(json!({}));
+        let mode = act.get("mode").and_then(Value::as_str).unwrap_or("");
+        let rr = act.get("explicit_risk_review").and_then(Value::as_bool).unwrap_or(false);
+        if risk == "state_changing" && !matches!(mode, "user_approval" | "verified_canary") {
+            return Err(StoreError::business("MTX-PROC-RISK-MODE", "state_changing active requires user_approval or verified_canary"));
+        }
+        if matches!(risk.as_str(), "external_comm" | "privileged") && !(mode == "user_approval" && rr) {
+            return Err(StoreError::business("MTX-PROC-RISK-REVIEW", "high-risk active requires explicit risk review"));
+        }
+        if trust == "external_untrusted" && !(mode == "user_approval" && rr) {
+            return Err(StoreError::business("MTX-PROC-UNTRUSTED-ACTIVE", "untrusted source active requires explicit approval"));
+        }
     }
-    o
+    let act_bind = if target_status == "active" || activation.as_ref().map(|v| v.is_object()).unwrap_or(false) {
+        Some(normalize_procedure_activation(
+            activation.as_ref(), &risk, &trust, target_status, principal_id,
+            &Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        ))
+    } else {
+        activation.clone()
+    };
+    sqlx::query("UPDATE procedure_versions SET status=$3, activation=COALESCE($4, activation) WHERE space_id=$1 AND procedure_version_id=$2")
+        .bind(space_id).bind(pvid).bind(target_status).bind(&act_bind).execute(&mut *conn).await?;
+    if target_status == "active" {
+        sqlx::query("UPDATE procedures SET current_version_id=$3 WHERE space_id=$1 AND procedure_id=$2")
+            .bind(space_id).bind(proc_id).bind(pvid).execute(&mut *conn).await?;
+    }
+    let prow = sqlx::query("SELECT name, display_description, rule, workflow FROM procedure_versions WHERE space_id=$1 AND procedure_version_id=$2")
+        .bind(space_id).bind(pvid).fetch_one(&mut *conn).await?;
+    let pname: String = prow.try_get("name")?;
+    let pdesc: String = prow.try_get::<Option<String>, _>("display_description")?.unwrap_or_default();
+    let prule: Option<Value> = prow.try_get::<Option<Value>, _>("rule")?.filter(|v| !v.is_null());
+    let pworkflow: Option<Value> = prow.try_get::<Option<Value>, _>("workflow")?.filter(|v| !v.is_null());
+    let extra_txt = prule.or(pworkflow).map(|v| v.to_string()).unwrap_or_default();
+    let idx_body = crate::search_text::to_index_terms(&format!("{pname} {pdesc} {extra_txt}"));
+    sqlx::query(
+        "INSERT INTO search_documents (tenant_id, space_id, item_kind, item_id, body)
+         VALUES (memtrace_ticket_tenant(), $1, 'procedure_version', $2, $3)
+         ON CONFLICT (tenant_id, space_id, item_kind, item_id) DO UPDATE SET body=EXCLUDED.body, updated_at=clock_timestamp()",
+    )
+    .bind(space_id).bind(pvid).bind(&idx_body).execute(&mut *conn).await?;
+    Ok(json!({"procedure_version_id": pvid, "status": target_status, "space_id": space_id}))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -159,6 +176,29 @@ pub async fn insert_procedure_version_tx(
     Ok(pv_id)
 }
 
+
+async fn lookup_space_for_proc_version(store: &crate::pool::Store, auth: &AuthContext, pvid: Uuid) -> SResult<Option<Uuid>> {
+    let local: Option<Uuid> = store.run_in_tenant_tx(auth, |mut tx| {
+        Box::pin(async move {
+            let r = sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM procedure_versions WHERE procedure_version_id=$1 LIMIT 1")
+                .bind(pvid).fetch_optional(&mut *tx).await.map_err(StoreError::from);
+            (tx, r)
+        })
+    }).await?;
+    if local.is_some() {
+        return Ok(local);
+    }
+    let pools = store.list_all_shard_admin_pools().await?;
+    for (_lbl, pool) in pools.into_iter().skip(1) {
+        let found: Option<Uuid> = sqlx::query_scalar("SELECT space_id FROM procedure_versions WHERE tenant_id=$1 AND procedure_version_id=$2 LIMIT 1")
+            .bind(auth.tenant_id).bind(pvid).fetch_optional(&pool).await?;
+        if found.is_some() {
+            return Ok(found);
+        }
+    }
+    Ok(None)
+}
+
 impl Engine {
     pub async fn tool_procedure(&self, auth: &AuthContext, input: &Value) -> SResult<Value> {
         auth.require_scope(ScopeName::Read)?;
@@ -242,7 +282,7 @@ impl Engine {
         let mut binding_report = Vec::new();
         for sid in space_ids {
             let scopes = self.resolve_space_scopes(auth, sid).await?;
-            let rows = self.store.run_in_tenant_tx(auth, |mut tx| {
+            let rows = self.store.run_space_tx(sid, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -292,24 +332,49 @@ Box::pin(async move {
     }
 
     async fn load_procedure_version_row(&self, auth: &AuthContext, pvid: Uuid, space_filter: Option<Uuid>) -> SResult<Option<(Uuid, Value)>> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
-
-            
+        if let Some(sid) = space_filter {
+            return self.store.run_space_tx(sid, auth, |mut tx| {
 Box::pin(async move {
     let res = (async {
         let conn: &mut sqlx::PgConnection = &mut tx;
 
-                let row = sqlx::query("SELECT space_id, to_jsonb(pv.*) AS j FROM procedure_versions pv WHERE pv.procedure_version_id=$1 AND ($2::uuid IS NULL OR pv.space_id=$2) ORDER BY version_seq DESC LIMIT 1")
-                    .bind(pvid).bind(space_filter).fetch_optional(&mut *conn).await?;
+                let row = sqlx::query("SELECT space_id, to_jsonb(pv.*) AS j FROM procedure_versions pv WHERE pv.procedure_version_id=$1 AND pv.space_id=$2 ORDER BY version_seq DESC LIMIT 1")
+                    .bind(pvid).bind(sid).fetch_optional(&mut *conn).await?;
                 match row {
                     Some(r) => Ok(Some((r.try_get("space_id")?, r.try_get("j")?))),
                     None => Ok(None),
                 }
-            
+
     }).await;
     (tx, res)
 })
-}).await
+}).await;
+        }
+        let local: Option<(Uuid, Value)> = self.store.run_in_tenant_tx(auth, |mut tx| {
+Box::pin(async move {
+    let res = (async {
+        let row = sqlx::query("SELECT space_id, to_jsonb(pv.*) AS j FROM procedure_versions pv WHERE pv.procedure_version_id=$1 ORDER BY version_seq DESC LIMIT 1")
+            .bind(pvid).fetch_optional(&mut *tx).await?;
+        match row {
+            Some(r) => Ok(Some((r.try_get("space_id")?, r.try_get("j")?))),
+            None => Ok(None),
+        }
+    }).await;
+    (tx, res)
+})
+}).await?;
+        if local.is_some() {
+            return Ok(local);
+        }
+        let pools = self.store.list_all_shard_admin_pools().await?;
+        for (_lbl, pool) in pools.into_iter().skip(1) {
+            let row = sqlx::query("SELECT space_id, to_jsonb(pv.*) AS j FROM procedure_versions pv WHERE pv.tenant_id=$1 AND pv.procedure_version_id=$2 ORDER BY version_seq DESC LIMIT 1")
+                .bind(auth.tenant_id).bind(pvid).fetch_optional(&pool).await?;
+            if let Some(r) = row {
+                return Ok(Some((r.try_get("space_id")?, r.try_get("j")?)));
+            }
+        }
+        Ok(None)
     }
 
     async fn build_binding_entry(&self, _auth: &AuthContext, space_id: Uuid, pv: &Value, tool_manifest: Option<&[ToolInfo]>, include_content: bool) -> SResult<(Value, Vec<Value>)> {
@@ -377,7 +442,7 @@ Box::pin(async move {
                 if let Ok(pack_id) = Uuid::parse_str(pack_id_s) {
                     if let Some(sid) = self.find_pack_space(auth, pack_id).await? {
                         self.ensure_space_access(auth, sid, ScopeName::Read).await?;
-                        self.store.run_in_tenant_tx(auth, |mut tx| {
+                        self.store.run_space_tx(sid, auth, |mut tx| {
 
                             
 Box::pin(async move {
@@ -401,20 +466,7 @@ Box::pin(async move {
         }
 
         for pvid in pvid_list {
-            let space_id = match self.store.run_in_tenant_tx(auth, |mut tx| {
-
-                
-Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
-
-                    sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM procedure_versions WHERE procedure_version_id=$1 LIMIT 1")
-                        .bind(pvid).fetch_optional(&mut *conn).await.map_err(StoreError::from)
-                
-    }).await;
-    (tx, res)
-})
-}).await? {
+            let space_id = match lookup_space_for_proc_version(&self.store, auth, pvid).await? {
                 Some(s) => s,
                 None => continue,
             };
@@ -430,44 +482,37 @@ Box::pin(async move {
     }
 
     async fn find_pack_space(&self, auth: &AuthContext, pack_id: Uuid) -> SResult<Option<Uuid>> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
-
-            
+        let local: Option<Uuid> = self.store.run_in_tenant_tx(auth, |mut tx| {
 Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
-
-                sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM context_packs WHERE pack_id=$1 LIMIT 1")
-                    .bind(pack_id).fetch_optional(&mut *conn).await.map_err(StoreError::from)
-            
-    }).await;
+    let res = sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM context_packs WHERE pack_id=$1 LIMIT 1")
+        .bind(pack_id).fetch_optional(&mut *tx).await.map_err(StoreError::from);
     (tx, res)
 })
-}).await
+}).await?;
+        if local.is_some() {
+            return Ok(local);
+        }
+        let pools = self.store.list_all_shard_admin_pools().await?;
+        for (_lbl, pool) in pools.into_iter().skip(1) {
+            let found: Option<Uuid> = sqlx::query_scalar("SELECT space_id FROM context_packs WHERE tenant_id=$1 AND pack_id=$2 LIMIT 1")
+                .bind(auth.tenant_id).bind(pack_id).fetch_optional(&pool).await?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
     }
 
     pub async fn record_procedure_feedback(&self, auth: &AuthContext, pvid: Uuid, task_run: &str, verdict: &str, score: Option<f64>) -> SResult<Value> {
-        let space_id = self.store.run_in_tenant_tx(auth, |mut tx| {
-
-            
-Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
-
-                sqlx::query_scalar::<_, Uuid>("SELECT space_id FROM procedure_versions WHERE procedure_version_id=$1 LIMIT 1")
-                    .bind(pvid).fetch_optional(&mut *conn).await.map_err(StoreError::from)
-            
-    }).await;
-    (tx, res)
-})
-}).await?.ok_or_else(|| StoreError::not_found("procedure version not found"))?;
+        let space_id = lookup_space_for_proc_version(&self.store, auth, pvid).await?
+            .ok_or_else(|| StoreError::not_found("procedure version not found"))?;
         self.ensure_space_access(auth, space_id, ScopeName::Read).await?;
         let inserted = self.record_procedure_feedback_in_space(auth, space_id, pvid, task_run, verdict, score).await?;
         Ok(json!({"accepted": inserted, "deduplicated": !inserted, "procedure_version_id": pvid}))
     }
 
     async fn record_procedure_feedback_in_space(&self, auth: &AuthContext, space_id: Uuid, pvid: Uuid, task_run: &str, verdict: &str, score: Option<f64>) -> SResult<bool> {
-        let inserted = self.store.run_in_tenant_tx(auth, |mut tx| {
+        let inserted = self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -488,7 +533,7 @@ Box::pin(async move {
 }).await?;
         if inserted {
             // Deterministic non-LLM stats update on procedure_versions JSONB stats.
-            self.store.run_in_tenant_tx(auth, |mut tx| {
+            self.store.run_space_tx(space_id, auth, |mut tx| {
 
                 
 Box::pin(async move {
@@ -531,71 +576,14 @@ Box::pin(async move {
         }
         self.ensure_space_access(auth, space_id, ScopeName::Read).await?;
         let target_s = target_status.to_string();
-        let target_u = Uuid::new_v4();
-        let _ = target_u;
-        let pid_for_act = auth.principal_id.clone();
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             let ts_c = target_s.clone();
             let act_c = activation.clone();
-            let pid_for_act_c = pid_for_act.clone();
-            
-Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
+            let pid_for_act_c = auth.principal_id.clone();
 
-                let row = sqlx::query("SELECT procedure_id, risk_tier, origin_trust_tier, status FROM procedure_versions WHERE space_id=$1 AND procedure_version_id=$2 FOR UPDATE")
-                    .bind(space_id).bind(pvid).fetch_optional(&mut *conn).await?
-                    .ok_or_else(|| StoreError::not_found("procedure version not found"))?;
-                let proc_id: Uuid = row.try_get("procedure_id")?;
-                let risk: String = row.try_get("risk_tier")?;
-                let trust: String = row.try_get("origin_trust_tier")?;
-                if ts_c == "active" {
-                    let act = act_c.clone().unwrap_or(json!({}));
-                    let mode = act.get("mode").and_then(Value::as_str).unwrap_or("");
-                    let rr = act.get("explicit_risk_review").and_then(Value::as_bool).unwrap_or(false);
-                    if risk == "state_changing" && !matches!(mode, "user_approval" | "verified_canary") {
-                        return Err(StoreError::business("MTX-PROC-RISK-MODE", "state_changing active requires user_approval or verified_canary"));
-                    }
-                    if matches!(risk.as_str(), "external_comm" | "privileged") && !(mode == "user_approval" && rr) {
-                        return Err(StoreError::business("MTX-PROC-RISK-REVIEW", "high-risk active requires explicit risk review"));
-                    }
-                    if trust == "external_untrusted" && !(mode == "user_approval" && rr) {
-                        return Err(StoreError::business("MTX-PROC-UNTRUSTED-ACTIVE", "untrusted source active requires explicit approval"));
-                    }
-                }
-                let act_bind = if ts_c == "active" || act_c.as_ref().map(|v| v.is_object()).unwrap_or(false) {
-                    Some(normalize_procedure_activation(
-                        act_c.as_ref(), &risk, &trust, &ts_c, &pid_for_act_c,
-                        &Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-                    ))
-                } else {
-                    act_c.clone()
-                };
-                sqlx::query("UPDATE procedure_versions SET status=$3, activation=COALESCE($4, activation) WHERE space_id=$1 AND procedure_version_id=$2")
-                    .bind(space_id).bind(pvid).bind(&ts_c).bind(&act_bind).execute(&mut *conn).await?;
-                if ts_c == "active" {
-                    sqlx::query("UPDATE procedures SET current_version_id=$3 WHERE space_id=$1 AND procedure_id=$2")
-                        .bind(space_id).bind(proc_id).bind(pvid).execute(&mut *conn).await?;
-                }
-                let prow = sqlx::query("SELECT name, display_description, rule, workflow FROM procedure_versions WHERE space_id=$1 AND procedure_version_id=$2")
-                    .bind(space_id).bind(pvid).fetch_one(&mut *conn).await?;
-                let pname: String = prow.try_get("name")?;
-                let pdesc: String = prow.try_get::<Option<String>, _>("display_description")?.unwrap_or_default();
-                let prule: Option<Value> = prow.try_get::<Option<Value>, _>("rule")?.filter(|v| !v.is_null());
-                let pworkflow: Option<Value> = prow.try_get::<Option<Value>, _>("workflow")?.filter(|v| !v.is_null());
-                let extra_txt = prule.or(pworkflow).map(|v| v.to_string()).unwrap_or_default();
-                let idx_body = crate::search_text::to_index_terms(&format!("{pname} {pdesc} {extra_txt}"));
-                sqlx::query(
-                    "INSERT INTO search_documents (tenant_id, space_id, item_kind, item_id, body)
-                     VALUES (memtrace_ticket_tenant(), $1, 'procedure_version', $2, $3)
-                     ON CONFLICT (tenant_id, space_id, item_kind, item_id) DO UPDATE SET body=EXCLUDED.body, updated_at=clock_timestamp()",
-                )
-                .bind(space_id).bind(pvid).bind(&idx_body).execute(&mut *conn).await?;
-                let space_uuid = Uuid::parse_str(&space_id.to_string()).unwrap();
-                Ok(json!({"procedure_version_id": pvid, "status": ts_c, "space_id": space_uuid}))
-            
-    }).await;
+Box::pin(async move {
+    let res = set_procedure_status_in_tx(&mut tx, space_id, pvid, &ts_c, act_c, &pid_for_act_c).await;
     (tx, res)
 })
 }).await
@@ -616,63 +604,6 @@ Box::pin(async move {
 
 }
 
-
-/// Canonicalize stored activation JSON to the `.mtrace` `activationRecord` contract (also accepting legacy approved_* keys).
-pub fn normalize_procedure_activation(raw: Option<&Value>, risk_tier: &str, origin_trust_tier: &str, status: &str, fallback_actor: &str, fallback_time: &str) -> Value {
-    let obj = raw.and_then(Value::as_object);
-    let allowed_modes = ["user_approval", "policy_auto_readonly", "verified_canary", "imported_pinned", "system_seed"];
-    let raw_mode = obj.and_then(|m| m.get("mode")).and_then(Value::as_str).unwrap_or("");
-    let mode_in = if allowed_modes.contains(&raw_mode) { raw_mode } else { "user_approval" };
-
-    let strict_user_only = status == "active" && (matches!(risk_tier, "external_comm" | "privileged") || origin_trust_tier == "external_untrusted");
-    let state_changing_active = status == "active" && risk_tier == "state_changing";
-    let final_mode = if strict_user_only {
-        "user_approval"
-    } else if state_changing_active {
-        if matches!(mode_in, "user_approval" | "verified_canary") { mode_in } else { "user_approval" }
-    } else {
-        mode_in
-    };
-
-    let rr_in = obj.and_then(|m| m.get("explicit_risk_review")).and_then(Value::as_bool).unwrap_or(false);
-    let rr_out = strict_user_only || rr_in;
-
-    let cand_actor = obj
-        .and_then(|m| m.get("activated_by").or_else(|| m.get("approved_by")))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let actor = if memtrace_core::types::is_valid_principal_ref(cand_actor) {
-        cand_actor.to_string()
-    } else if memtrace_core::types::is_valid_principal_ref(fallback_actor) {
-        fallback_actor.to_string()
-    } else {
-        "system:worker".to_string()
-    };
-
-    let cand_at = obj
-        .and_then(|m| m.get("activated_at").or_else(|| m.get("approved_at")))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    let at_out = chrono::DateTime::parse_from_rfc3339(cand_at)
-        .map(|d| d.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
-        .or_else(|_| chrono::DateTime::parse_from_rfc3339(fallback_time).map(|d| d.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)))
-        .unwrap_or_else(|_| Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
-
-    let pv_raw = obj.and_then(|m| m.get("policy_version")).and_then(Value::as_str).unwrap_or("").trim();
-    let policy_version = if pv_raw.is_empty() {
-        "1".to_string()
-    } else {
-        pv_raw.chars().take(64).collect::<String>()
-    };
-
-    json!({
-        "mode": final_mode,
-        "activated_by": actor,
-        "activated_at": at_out,
-        "policy_version": policy_version,
-        "explicit_risk_review": rr_out,
-    })
-}
 
 #[cfg(test)]
 mod activation_canonical_tests {

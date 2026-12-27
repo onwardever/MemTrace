@@ -2,6 +2,8 @@ pub mod app;
 pub mod authn;
 pub mod bench;
 pub mod cli;
+pub mod console_api;
+pub mod console_ui;
 pub mod config;
 pub mod doctor;
 pub mod http;

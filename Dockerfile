@@ -1,5 +1,15 @@
+ARG NODE_BASE=public.ecr.aws/docker/library/node:24-alpine
 ARG RUST_BASE=public.ecr.aws/docker/library/rust:1-slim-bookworm
 ARG RUNTIME_BASE=public.ecr.aws/docker/library/debian:bookworm-slim
+
+FROM ${NODE_BASE} AS ui-builder
+ENV npm_config_audit=false
+ENV npm_config_fund=false
+WORKDIR /ui
+COPY web/console/package.json web/console/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY web/console ./
+RUN npm run build
 
 FROM ${RUST_BASE} AS builder
 ENV DEBIAN_FRONTEND=noninteractive
@@ -31,6 +41,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY migrations ./migrations
 COPY spec ./spec
+COPY --from=ui-builder /ui/dist ./web/console/dist
 
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/build/target,sharing=locked \

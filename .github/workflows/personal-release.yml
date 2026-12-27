@@ -1,0 +1,250 @@
+name: Personal Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish a GitHub Release from built artifacts (otherwise only upload workflow artifacts)'
+        required: true
+        default: false
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+env:
+  # Absolute target dir shared by sub-workspace CLI builds, Tauri desktop build and smoke paths.
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
+
+jobs:
+  portable-cli:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            plat: windows
+            arch: x64
+            ext: .exe
+          - os: macos-15
+            target: aarch64-apple-darwin
+            plat: macos
+            arch: arm64
+            ext: ''
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            plat: macos
+            arch: x64
+            ext: ''
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            plat: linux
+            arch: x64
+            ext: ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node for embedded Personal UI
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/personal/package-lock.json
+
+      - name: Build Personal Web UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web/personal
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Setup Rust stable toolchain with target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build portable single-file CLI binary (release)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path crates/memtrace-personal/Cargo.toml --target "${{ matrix.target }}" --bin memtrace-personal
+
+      - name: Package portable artifact, run cold-machine smoke and generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/personal-release-bundle.py --mode pack \
+            --bin "target/${{ matrix.target }}/release/memtrace-personal${{ matrix.ext }}" \
+            --plat "${{ matrix.plat }}" --arch "${{ matrix.arch }}" \
+            --out-dir "dist-portable-${{ matrix.plat }}-${{ matrix.arch }}" --smoke
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-${{ matrix.plat }}-${{ matrix.arch }}
+          path: dist-portable-${{ matrix.plat }}-${{ matrix.arch }}/
+          if-no-files-found: error
+
+  tauri-desktop:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            plat: windows
+            arch: x64
+            ext: .exe
+            bundles: nsis
+          - os: macos-15
+            plat: macos
+            arch: arm64
+            ext: ''
+            bundles: dmg
+          - os: ubuntu-22.04
+            plat: linux
+            arch: x64
+            ext: ''
+            bundles: deb,appimage
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Tauri Linux system dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf \
+            xvfb xauth xdotool scrot fonts-noto-cjk dbus-x11
+
+      - name: Setup Node for embedded Personal UI
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/personal/package-lock.json
+
+      - name: Build Personal Web UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd web/personal
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build standalone CLI companion binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --release --locked --manifest-path crates/memtrace-personal/Cargo.toml --bin memtrace-personal
+
+      - name: Build Tauri 2 desktop app and platform bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd desktop
+          npx --yes @tauri-apps/cli@2 tauri build --bundles "${{ matrix.bundles }}" -- --locked
+
+      - name: Package Tauri bundles (smoke CLI without duplicating portable artifact) and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/personal-release-bundle.py --mode pack \
+            --bin "target/release/memtrace-personal${{ matrix.ext }}" \
+            --plat "${{ matrix.plat }}" --arch "${{ matrix.arch }}" \
+            --bundle-dir "target/release/bundle" \
+            --out-dir "dist-tauri-${{ matrix.plat }}-${{ matrix.arch }}" --no-cli --smoke
+
+      - name: Run real Tauri WebView GUI smoke under Xvfb (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/desktop-gui-smoke.py \
+            --bin target/release/memtrace-personal-desktop \
+            --screenshot desktop-gui-smoke.png
+
+      - name: Upload Linux Tauri GUI smoke screenshot (CI artifact only, not a release asset)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-gui-smoke-linux
+          path: desktop-gui-smoke.png
+          if-no-files-found: warn
+
+      - name: Upload Tauri desktop artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.plat }}-${{ matrix.arch }}
+          path: dist-tauri-${{ matrix.plat }}-${{ matrix.arch }}/
+          if-no-files-found: error
+
+  publish:
+    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && inputs.publish_release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [portable-cli, tauri-desktop]
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download all built matrix artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+
+      - name: Aggregate unique release files and verified SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/personal-release-bundle.py --mode sum --in-dir dist-all --out-dir release-files
+
+      - name: Create or update GitHub Release with SHA256SUMS and safety notes
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-files/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          body: |
+            ## MemTrace Personal 安装与安全提示
+
+            ### 1. 下载完整性核对（推荐先核对 SHA-256 再运行）
+            本 Release 附带 `SHA256SUMS.txt`（格式为 `<SHA-256>  <文件名>`）。
+            - Linux：下载后在文件所在目录运行 `sha256sum -c SHA256SUMS.txt`。
+            - macOS：运行 `shasum -a 256 -c SHA256SUMS.txt`。
+            - Windows PowerShell：对每个下载文件运行 `Get-FileHash -Algorithm SHA256 .\文件名.exe`，将哈希值与 `SHA256SUMS.txt` 中对应行逐字符比对。
+
+            ### 2. 当前构建签名状态
+            当前发布构建**未配置代码签名证书与 Apple 公证**（如果未来配置了签名与公证，会在本节明确更新）。系统出现首次运行提示时的常规放行步骤如下：
+
+            - **Windows（SmartScreen 蓝色提示）**：若核对 SHA-256 无误，点击「更多信息」，再点击「仍要运行」。单文件便携版可直接双击 `memtrace-personal-...-windows-x64.exe` 后在命令行执行 `serve`（或从终端运行 `memtrace-personal-...-windows-x64.exe serve`），桌面安装版运行 NSIS `-setup.exe` 后从开始菜单启动 `MemTrace Personal`。
+            - **macOS（提示无法验证开发者）**：若核对 SHA-256 无误，首次使用可在 Finder 中右键点击 App 选择「打开」，或在「系统设置 → 隐私与安全性」中找到对应提示点击「仍要打开」。也可只对下载的单个 App 执行 `xattr -dr com.apple.quarantine /path/to/MemTrace\ Personal.app`（仅移除该 App 的隔离属性，无需修改全局安全设置）。
+
+            ### 3. 个人版与团队版 Server 的关系
+            - `memtrace-personal`（单文件二进制）：免 Docker、免 PostgreSQL、免 Token（stdio MCP），内嵌本地 Web 管理界面（`serve` 启动并打印一次性 `#t=` 配对链接），支持 `.mtrace` 双向导入导出与 SQLite 在线快照。
+            - `MemTrace Personal` 桌面应用（Tauri 薄壳）：与单文件版使用同一内核、同一数据目录与同一套回环安全配对，关闭窗口自动完成 WAL checkpoint 后退出，不留后台驻留进程。
+            - 运维、备份恢复与跨产品迁移详见仓库 `docs/personal-edition/operations-and-recovery.md`。

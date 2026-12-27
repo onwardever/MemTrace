@@ -37,6 +37,7 @@ jobs:
             -e POSTGRES_PASSWORD=postgres memtrace/pg:18 \
             -c shared_preload_libraries=pg_textsearch,pg_stat_statements -c max_connections=300
           docker run -d --name memtrace-zot --network mt-ci ghcr.io/project-zot/zot:v2.1.23 serve /etc/zot/config.json
+          docker run -d --name memtrace-minio --network mt-ci -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin123 minio/minio:latest server /data
           for i in $(seq 1 60); do
             if docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 \
               && docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then
@@ -46,9 +47,32 @@ jobs:
           done
           docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1
           docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1
+          for i in $(seq 1 60); do
+            if docker exec memtrace-minio curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
+              break
+            fi
+            sleep 2
+          done
+          docker exec memtrace-minio curl -fsS http://127.0.0.1:9000/minio/health/live
 
       - name: Build Rust build container
         run: docker build -f deploy/docker/Dockerfile.rust-dev -t memtrace/rust-dev:ci .
+
+      - name: Setup Node and build embedded Web Console (typecheck + unit tests + bundle budget)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/console/package-lock.json
+
+      - name: Build and test Web Console frontend
+        run: |
+          set -euo pipefail
+          cd web/console
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
 
       - name: Run workspace build, clippy -D warnings, full tests and CLI E2E smoke
         run: |
@@ -126,3 +150,41 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check advisories licenses bans sources
+  personal-pg-interop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Fetch pinned pgvector and pg_textsearch sources
+        run: bash scripts/fetch-vendor.sh
+
+      - name: Build PostgreSQL 18 extension image
+        run: |
+          set -euo pipefail
+          docker build -f deploy/docker/Dockerfile.postgres --build-arg PG_BASE=public.ecr.aws/docker/library/postgres:18 --build-arg PG_MAJOR=18 -t memtrace/pg:18 .
+
+      - name: Setup Node and verify Personal Web UI (typecheck + unit tests + bundle)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/personal/package-lock.json
+
+      - name: Run Personal Web UI checks
+        run: |
+          set -euo pipefail
+          cd web/personal
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Setup stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run PG <-> Personal SQLite .mtrace L4 gold matrix (B-1..B-8, C-1/C-2)
+        run: |
+          set -euo pipefail
+          python3 scripts/test-personal-interop.py --mode native --skip-frontend-build

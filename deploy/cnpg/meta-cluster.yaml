@@ -8,6 +8,7 @@ metadata:
 spec:
   instances: 3
   imageName: memtrace/pg-cnpg:18
+  enablePDB: false
   imagePullPolicy: IfNotPresent
   superuserSecret:
     name: memtrace-superuser

@@ -12,10 +12,11 @@ EnvironmentFile=/etc/memtrace/memtrace.env
 Environment=MEMTRACE_LISTEN=127.0.0.1:8765
 Environment=MEMTRACE_DATA_DIR=/var/lib/memtrace/data
 ExecStart=/usr/local/bin/memtrace serve --config /etc/memtrace/config.toml
-ExecReload=/bin/kill -HUP $MAINPID
+# SIGHUP hot reload is not implemented by memtrace serve; use systemctl restart memtrace (no ExecReload to avoid SIGHUP killing main process).
 Restart=on-failure
 RestartSec=3s
 TimeoutStopSec=30s
+UMask=0077
 LimitNOFILE=65536
 LimitNPROC=4096
 StateDirectory=memtrace

@@ -2,11 +2,17 @@
 //! dependencies: all functions are deterministic and unit-testable in isolation.
 
 pub mod conflict;
+pub mod context_pack;
 pub mod domain;
+pub mod embed;
+pub mod embed_hash;
 pub mod error;
 pub mod hash;
 pub mod policy;
+pub mod procedure;
+pub mod s3;
 pub mod schemas;
+pub mod search_text;
 pub mod signing;
 pub mod temporal;
 pub mod types;

@@ -202,7 +202,7 @@ Box::pin(async move {
                     let author = auth.principal_id.clone();
                     let agent = auth.agent_id.clone();
                     let nm_clone = nm.clone();
-                    let (new_b, _) = self.store.run_in_tenant_tx(auth, |mut tx| {
+                    let (new_b, _) = self.store.run_space_tx(sid, auth, |mut tx| {
 
                         let nm_in = nm_clone.clone();
                         
@@ -218,9 +218,10 @@ Box::pin(async move {
 }).await?;
                     effective_branch = new_b;
                     // Set branch owner to mounting principal for private COW branch governance (admin pool column update).
+                    let admin_pool = self.store.resolve_space_admin_pool(sid).await?;
                     sqlx::query("UPDATE branches SET owner_principal_id=$3 WHERE tenant_id=$1 AND space_id=$2 AND branch_id=$4")
                         .bind(auth.tenant_id).bind(sid).bind(&auth.principal_id).bind(new_b)
-                        .execute(&self.store.admin_pool).await?;
+                        .execute(&admin_pool).await?;
                     let _ = pinned_commit;
                     pinned_commit = None;
                     if mode == MountMode::Overlay && !self.ensure_space_access(auth, sid, ScopeName::Write).await.is_ok() {

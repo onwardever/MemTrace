@@ -331,6 +331,27 @@
           "minimum": 128,
           "maximum": 1000000
         },
+        "channels": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "bm25",
+              "dense",
+              "time",
+              "graph"
+            ]
+          }
+        },
+        "top_k": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "include_disputed": {
+          "type": "boolean"
+        },
         "reference_time": {
           "$ref": "#/$defs/timestamp"
         },
@@ -1280,6 +1301,9 @@
         "branch_id": {
           "$ref": "#/$defs/uuid"
         },
+        "target_branch_id": {
+          "$ref": "#/$defs/uuid"
+        },
         "commit_id": {
           "$ref": "#/$defs/uuid"
         },
@@ -1371,6 +1395,11 @@
         "budget_max_tokens": {
           "type": "integer",
           "minimum": 256
+        },
+        "min_root_verified": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
         }
       }
     },
@@ -1448,6 +1477,9 @@
         },
         "expected_revision_id": {
           "$ref": "#/$defs/uuid"
+        },
+        "chosen_revision_id": {
+          "$ref": "#/$defs/uuid"
         }
       }
     },
@@ -1472,6 +1504,21 @@
               },
               "status": {
                 "type": "string"
+              },
+              "procedure_version_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "member_a_revision_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "member_b_revision_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
               }
             }
           }
@@ -1553,6 +1600,10 @@
         },
         "target_branch_id": {
           "$ref": "#/$defs/uuid"
+        },
+        "upload_bearer_token": {
+          "type": "string",
+          "maxLength": 4096
         }
       },
       "allOf": [

@@ -1,3 +1,4 @@
+use bytes::Bytes;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -22,9 +23,10 @@ use crate::archive::{
 };
 use crate::bundle::ExportRequest;
 use crate::crypto::{age_decrypt_identities, age_decrypt_passphrase};
+use crate::s3_store::{get_transfer_object, put_transfer_object};
 use crate::oci::{read_oci_layout, write_oci_layout};
 use crate::parquet_io::{read_vectors_parquet, VectorRow};
-use crate::verify::{verify_package_files, TrustPolicy, VerifiedPackage};
+use crate::verify::{verify_package_files, verify_package_files_arc, TrustPolicy, VerifiedPackage};
 use crate::MResult;
 
 #[derive(Debug, Clone)]
@@ -37,6 +39,13 @@ pub struct TransferConfig {
     pub age_passphrase: Option<String>,
     pub age_identities: Vec<String>,
     pub redaction_profile_default: String,
+    pub s3: Option<memtrace_core::s3::S3Config>,
+    pub plan_cache_max_bytes: u64,
+    pub plan_cache_max_entries: usize,
+    pub plan_cache_ttl_seconds: u64,
+    pub plan_ttl_seconds: i64,
+    pub transfer_allow_private_http: bool,
+    pub transfer_allowed_http_hosts: Vec<String>,
 }
 
 impl Default for TransferConfig {
@@ -50,8 +59,22 @@ impl Default for TransferConfig {
             age_passphrase: None,
             age_identities: Vec::new(),
             redaction_profile_default: "none".into(),
+            s3: None,
+            plan_cache_max_bytes: 256 * 1024 * 1024,
+            plan_cache_max_entries: 64,
+            plan_cache_ttl_seconds: 1800,
+            plan_ttl_seconds: 1800,
+            transfer_allow_private_http: false,
+            transfer_allowed_http_hosts: Vec::new(),
         }
     }
+}
+
+struct PlanCacheSlot {
+    files: Arc<BTreeMap<String, Vec<u8>>>,
+    bytes: usize,
+    inserted_at: std::time::Instant,
+    last_used: std::time::Instant,
 }
 
 pub struct TransferService {
@@ -59,7 +82,7 @@ pub struct TransferService {
     pub cfg: TransferConfig,
     pub http_client: reqwest::Client,
     #[allow(clippy::type_complexity)]
-    plan_files_cache: Mutex<HashMap<Uuid, Arc<BTreeMap<String, Vec<u8>>>>>,
+    plan_files_cache: Mutex<HashMap<Uuid, PlanCacheSlot>>,
     extra_pinned_keys: Mutex<Vec<String>>,
     allow_unsigned_override: Mutex<Option<bool>>,
 }
@@ -88,6 +111,75 @@ impl TransferService {
         if let Ok(mut w) = self.allow_unsigned_override.lock() {
             *w = Some(allow);
         }
+    }
+
+    fn cache_get_plan(&self, plan_id: Uuid) -> Option<Arc<BTreeMap<String, Vec<u8>>>> {
+        let now = std::time::Instant::now();
+        if let Ok(mut m) = self.plan_files_cache.lock() {
+            let expired = m.get(&plan_id).map(|e| now.duration_since(e.inserted_at).as_secs() >= self.cfg.plan_cache_ttl_seconds).unwrap_or(false);
+            if expired {
+                m.remove(&plan_id);
+                return None;
+            }
+            if let Some(e) = m.get_mut(&plan_id) {
+                e.last_used = now;
+                return Some(e.files.clone());
+            }
+        }
+        None
+    }
+
+    fn cache_put_plan(&self, plan_id: Uuid, files: Arc<BTreeMap<String, Vec<u8>>>) {
+        let max_entries = self.cfg.plan_cache_max_entries;
+        if max_entries == 0 {
+            return;
+        }
+        let bytes: usize = files.values().map(|v| v.len()).sum();
+        if (bytes as u64) > self.cfg.plan_cache_max_bytes {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if let Ok(mut m) = self.plan_files_cache.lock() {
+            m.retain(|_, e| now.duration_since(e.inserted_at).as_secs() < self.cfg.plan_cache_ttl_seconds);
+            if m.remove(&plan_id).is_some() {
+                // replaced below with fresh timestamps
+            }
+            let mut total: usize = m.values().map(|e| e.bytes).sum();
+            while !m.is_empty() && (m.len() >= max_entries || (total.saturating_add(bytes) as u64) > self.cfg.plan_cache_max_bytes) {
+                let victim = m.iter().min_by_key(|(_, e)| e.last_used).map(|(k, _)| *k);
+                match victim.and_then(|vk| m.remove(&vk)) {
+                    Some(rem) => total = total.saturating_sub(rem.bytes),
+                    None => break,
+                }
+            }
+            m.insert(plan_id, PlanCacheSlot { files, bytes, inserted_at: now, last_used: now });
+        }
+    }
+
+    fn cache_remove_plan(&self, plan_id: Uuid) {
+        if let Ok(mut m) = self.plan_files_cache.lock() {
+            m.remove(&plan_id);
+        }
+    }
+
+    pub fn plan_cache_stats_for_test(&self) -> (usize, usize) {
+        if let Ok(m) = self.plan_files_cache.lock() {
+            (m.len(), m.values().map(|e| e.bytes).sum())
+        } else {
+            (0, 0)
+        }
+    }
+
+    pub async fn read_export_bytes_for_tenant(&self, tenant_id: Uuid, file_name: &str) -> MResult<Option<Vec<u8>>> {
+        let key = file_name.strip_suffix(".mtrace").unwrap_or(file_name);
+        if let Some(bytes) = get_transfer_object(self.engine.store.clone(), self.cfg.s3.clone(), "export".into(), tenant_id, key.to_string()).await? {
+            return Ok(Some(bytes));
+        }
+        let local = self.cfg.blob_dir.join("exports").join(file_name);
+        if let Ok(bytes) = std::fs::read(&local) {
+            return Ok(Some(bytes));
+        }
+        Ok(None)
     }
 
     pub fn trust_policy(&self) -> TrustPolicy {
@@ -146,13 +238,60 @@ impl TransferService {
         read_tar_bytes(&tar_bytes)
     }
 
-    async fn load_bytes_from_url_or_path(&self, url_or_path: &str) -> MResult<Vec<u8>> {
+    async fn validate_transfer_download_url(&self, url: &str) -> MResult<()> {
+        let u = reqwest::Url::parse(url).map_err(|e| StoreError::invalid_params(format!("invalid upload_url URL: {e}")))?;
+        if u.scheme() != "http" && u.scheme() != "https" {
+            return Err(StoreError::invalid_params("upload_url scheme must be http, https or file"));
+        }
+        let host_raw = u.host_str().unwrap_or("").to_string();
+        let host_lc = host_raw.trim_start_matches('[').trim_end_matches(']').to_lowercase();
+        if host_lc.starts_with("169.254.") || host_lc == "metadata.google.internal" || host_lc.starts_with("fe80:") {
+            return Err(StoreError::business("MTX-SSRF-BLOCKED", "cloud metadata / link-local endpoint is blocked for transfer download"));
+        }
+        if u.scheme() == "https" {
+            return crate::adapters::validate_external_endpoint(url, true, false);
+        }
+        // http scheme below:
+        if host_lc == "localhost" || host_lc == "127.0.0.1" || host_lc == "::1" {
+            return Ok(());
+        }
+        let port = u.port_or_known_default().unwrap_or(80);
+        if let Ok(ip) = host_lc.parse::<std::net::IpAddr>() {
+            if is_safe_internal_http_ip(&ip) && (self.cfg.transfer_allow_private_http || self.is_allowed_http_host(&host_lc)) {
+                return Ok(());
+            }
+            return crate::adapters::validate_external_endpoint(url, true, false);
+        }
+        // Domain host: only allow plain HTTP if explicitly allowed AND DNS resolves exclusively to internal IPs.
+        if self.cfg.transfer_allow_private_http || self.is_allowed_http_host(&host_lc) {
+            if let Ok(addrs) = tokio::net::lookup_host((host_lc.as_str(), port)).await {
+                let ips: Vec<std::net::IpAddr> = addrs.map(|sa| sa.ip()).collect();
+                if !ips.is_empty() && ips.iter().all(is_safe_internal_http_ip) {
+                    return Ok(());
+                }
+            }
+        }
+        crate::adapters::validate_external_endpoint(url, true, false)
+    }
+
+    fn is_allowed_http_host(&self, host_lc: &str) -> bool {
+        self.cfg.transfer_allowed_http_hosts.iter().any(|h| {
+            let hh = h.trim().trim_start_matches('[').trim_end_matches(']').to_lowercase();
+            !hh.is_empty() && hh == host_lc
+        })
+    }
+
+    async fn load_bytes_from_url_or_path(&self, url_or_path: &str, bearer_token: Option<&str>) -> MResult<Vec<u8>> {
         if let Some(p) = url_or_path.strip_prefix("file://") {
             return tokio::fs::read(p).await.map_err(|e| StoreError::invalid_params(format!("cannot read file:// URL: {e}")));
         }
         if url_or_path.starts_with("http://") || url_or_path.starts_with("https://") {
-            crate::adapters::validate_external_endpoint(url_or_path, false, false)?;
-            let mut resp = self.http_client.get(url_or_path).send().await
+            self.validate_transfer_download_url(url_or_path).await?;
+            let mut req = self.http_client.get(url_or_path);
+            if let Some(tok) = bearer_token.filter(|t| !t.trim().is_empty()) {
+                req = req.bearer_auth(tok);
+            }
+            let mut resp = req.send().await
                 .map_err(|e| StoreError::business("MTX-TRANSFER-DOWNLOAD", format!("download failed: {e}")))?;
             if !resp.status().is_success() {
                 return Err(StoreError::business("MTX-TRANSFER-DOWNLOAD", format!("download HTTP {}", resp.status())));
@@ -174,7 +313,7 @@ impl TransferService {
         match action {
             "export_plan" | "export" => self.handle_export(auth, input, action == "export").await,
             "import_plan" => {
-                let bytes = self.read_input_package_bytes(input).await?;
+                let bytes = self.read_input_package_bytes(auth, input).await?;
                 self.import_plan_bytes(auth, &bytes, input, None).await
             }
             "import" => self.handle_import_execute(auth, input).await,
@@ -182,10 +321,22 @@ impl TransferService {
         }
     }
 
-    async fn read_input_package_bytes(&self, input: &Value) -> MResult<Vec<u8>> {
+    async fn read_input_package_bytes(&self, auth: &AuthContext, input: &Value) -> MResult<Vec<u8>> {
         let url = input.get("upload_url").and_then(Value::as_str)
             .ok_or_else(|| StoreError::invalid_params("upload_url required for import_plan via transfer tool"))?;
-        self.load_bytes_from_url_or_path(url).await
+        let base_exports = format!("{}/v1/exports/", self.engine.config.public_base_url.trim_end_matches('/'));
+        if let Some(fname) = url.strip_prefix(&base_exports).filter(|f| !f.contains('/') && !f.is_empty()) {
+            let key = fname.strip_suffix(".mtrace").unwrap_or(fname);
+            if let Some(bytes) = get_transfer_object(self.engine.store.clone(), self.cfg.s3.clone(), "export".into(), auth.tenant_id, key.to_string()).await? {
+                return Ok(bytes);
+            }
+            let local = self.cfg.blob_dir.join("exports").join(fname);
+            if let Ok(bytes) = std::fs::read(&local) {
+                return Ok(bytes);
+            }
+        }
+        let token = input.get("upload_bearer_token").and_then(Value::as_str);
+        self.load_bytes_from_url_or_path(url, token).await
     }
 
     async fn export_bundle_from_input(&self, auth: &AuthContext, input: &Value) -> MResult<crate::bundle::ExportedBundle> {
@@ -232,7 +383,13 @@ impl TransferService {
         std::fs::create_dir_all(&exports_dir).map_err(|e| StoreError::internal(e.to_string()))?;
         let pkg_id = bundle.manifest["package_id"].as_str().unwrap_or("").to_string();
         let out_path = exports_dir.join(format!("{pkg_id}.mtrace"));
-        std::fs::write(&out_path, &tar_bytes).map_err(|e| StoreError::internal(e.to_string()))?;
+        if let Err(e) = std::fs::write(&out_path, &tar_bytes) {
+            tracing::warn!(path = %out_path.display(), error = %e, "local export cache write failed; shared export storage still written");
+        }
+        let pkg_sha_hex = sha_tag(&tar_bytes);
+        put_transfer_object(
+            self.engine.store.clone(), self.cfg.s3.clone(), "export".into(), auth.tenant_id, pkg_id.clone(), Bytes::from(tar_bytes), None,
+        ).await?;
 
         let oci_dir = exports_dir.join(format!("{pkg_id}.oci"));
         let _ = write_oci_layout(&bundle.files, &oci_dir, "latest");
@@ -241,7 +398,7 @@ impl TransferService {
         let mut report = bundle.report.clone();
         report["download_url"] = json!(download_url);
         report["local_path"] = json!(out_path.to_string_lossy());
-        report["package_sha256"] = json!(sha_tag(&tar_bytes));
+        report["package_sha256"] = json!(pkg_sha_hex);
         Ok(json!({
             "status": "completed",
             "download_url": download_url,
@@ -303,7 +460,7 @@ impl TransferService {
         verified: VerifiedPackage,
         tool_manifest: Option<&[memtrace_core::workflow::ToolInfo]>,
     ) -> MResult<Value> {
-        let files = verified.files.clone();
+        let files: Arc<BTreeMap<String, Vec<u8>>> = verified.files.clone();
         let manifest = &verified.manifest;
         let identity_policy = manifest["identity_policy"].as_str().unwrap_or("provenance_preserve");
         if identity_policy == "persona_transfer" && !auth.persona_transfer_authorized {
@@ -434,16 +591,23 @@ impl TransferService {
             })
         }).await?;
 
-        if let Ok(mut cache) = self.plan_files_cache.lock() {
-            cache.insert(import_plan_id, Arc::new(files.clone()));
-        }
+        self.cache_put_plan(import_plan_id, files.clone());
+        let tar_bytes = write_tar_bytes(files.as_ref())?;
         let plan_dir = self.cfg.blob_dir.join("plan_pkgs");
-        std::fs::create_dir_all(&plan_dir).map_err(|e| StoreError::internal(e.to_string()))?;
-        let disk_pkg = plan_dir.join(format!("{import_plan_id}.mtrace"));
-        if !disk_pkg.exists() {
-            let tar_bytes = write_tar_bytes(&files)?;
-            std::fs::write(&disk_pkg, tar_bytes).map_err(|e| StoreError::internal(e.to_string()))?;
+        if let Err(e) = std::fs::create_dir_all(&plan_dir) {
+            tracing::warn!(dir = %plan_dir.display(), error = %e, "local plan cache dir create failed; using shared plan storage");
+        } else {
+            let disk_pkg = plan_dir.join(format!("{import_plan_id}.mtrace"));
+            if !disk_pkg.exists() {
+                if let Err(e) = std::fs::write(&disk_pkg, &tar_bytes) {
+                    tracing::warn!(path = %disk_pkg.display(), error = %e, "local plan cache write failed; using shared plan storage");
+                }
+            }
         }
+        put_transfer_object(
+            self.engine.store.clone(), self.cfg.s3.clone(), "plan".into(), auth.tenant_id, import_plan_id.to_string(),
+            Bytes::from(tar_bytes), Some(self.cfg.plan_ttl_seconds),
+        ).await?;
 
         Ok(json!({
             "status": "planned",
@@ -455,7 +619,7 @@ impl TransferService {
 
     async fn handle_import_execute(&self, auth: &AuthContext, input: &Value) -> MResult<Value> {
         if input.get("dry_run").and_then(Value::as_bool).unwrap_or(false) {
-            let bytes = self.read_input_package_bytes(input).await?;
+            let bytes = self.read_input_package_bytes(auth, input).await?;
             let mut p = input.clone();
             p["dry_run"] = json!(false);
             let mut out = self.import_plan_bytes(auth, &bytes, &p, None).await?;
@@ -474,12 +638,12 @@ impl TransferService {
     pub async fn execute_plan_by_id(&self, auth: &AuthContext, plan_id: Uuid, input_plan_hash: &str) -> MResult<Value> {
         let row = self.engine.store.run_in_tenant_tx(auth, |mut tx| {
             Box::pin(async move {
-                let res: SResult<Option<(String, Value, String)>> = (async {
+                let res: SResult<Option<(String, Value, String, f64)>> = (async {
                     let conn: &mut PgConnection = &mut tx;
-                    let r = sqlx::query("SELECT plan_hash, plan, status FROM import_plans WHERE import_plan_id=$1")
+                    let r = sqlx::query("SELECT plan_hash, plan, status, EXTRACT(EPOCH FROM (clock_timestamp() - created_at))::float8 AS age_secs FROM import_plans WHERE import_plan_id=$1")
                         .bind(plan_id).fetch_optional(&mut *conn).await?;
                     match r {
-                        Some(row) => Ok(Some((row.get("plan_hash"), row.get("plan"), row.get("status")))),
+                        Some(row) => Ok(Some((row.get("plan_hash"), row.get("plan"), row.get("status"), row.get("age_secs")))),
                         None => Ok(None),
                     }
                 }).await;
@@ -487,7 +651,7 @@ impl TransferService {
             })
         }).await?.ok_or_else(|| StoreError::not_found("import_plan_id not found for current tenant"))?;
 
-        let (stored_hash, plan_doc, status) = row;
+        let (stored_hash, plan_doc, status, age_secs) = row;
         if stored_hash != input_plan_hash {
             return Err(StoreError::business("MTX-IMPORT-PLAN-STALE", "plan_hash does not match stored import plan"));
         }
@@ -497,16 +661,34 @@ impl TransferService {
             }
         }
 
-        let files: Arc<BTreeMap<String, Vec<u8>>> = match self.plan_files_cache.lock().ok().and_then(|m| m.get(&plan_id).cloned()) {
-            Some(f) => f,
-            None => {
-                let disk_pkg = self.cfg.blob_dir.join("plan_pkgs").join(format!("{plan_id}.mtrace"));
-                let tar_bytes = std::fs::read(&disk_pkg).map_err(|_| StoreError::business("MTX-IMPORT-PLAN-EXPIRED", "cached package bytes for plan missing; rerun import_plan"))?;
-                Arc::new(read_tar_bytes(&tar_bytes)?)
-            }
+        if age_secs > self.cfg.plan_ttl_seconds as f64 {
+            let plan_id_c = plan_id;
+            let _ = self.engine.store.run_in_tenant_tx(auth, |mut tx| {
+                Box::pin(async move {
+                    let r = sqlx::query("UPDATE import_plans SET status='expired', updated_at=clock_timestamp() WHERE import_plan_id=$1")
+                        .bind(plan_id_c).execute(&mut *tx).await.map(|_| ());
+                    (tx, r.map_err(StoreError::from))
+                })
+            }).await;
+            self.cache_remove_plan(plan_id);
+            return Err(StoreError::business("MTX-IMPORT-PLAN-EXPIRED", "import plan exceeded configured plan TTL; rerun import_plan"));
+        }
+
+        let files: Arc<BTreeMap<String, Vec<u8>>> = if let Some(f) = self.cache_get_plan(plan_id) {
+            f
+        } else if let Some(shared_tar) = get_transfer_object(
+            self.engine.store.clone(), self.cfg.s3.clone(), "plan".into(), auth.tenant_id, plan_id.to_string(),
+        ).await? {
+            let arc: Arc<BTreeMap<String, Vec<u8>>> = Arc::new(read_tar_bytes(&shared_tar)?);
+            self.cache_put_plan(plan_id, arc.clone());
+            arc
+        } else {
+            let disk_pkg = self.cfg.blob_dir.join("plan_pkgs").join(format!("{plan_id}.mtrace"));
+            let tar_bytes = std::fs::read(&disk_pkg).map_err(|_| StoreError::business("MTX-IMPORT-PLAN-EXPIRED", "staged package bytes not found in shared storage or local cache; rerun import_plan"))?;
+            Arc::new(read_tar_bytes(&tar_bytes)?)
         };
 
-        let verified = verify_package_files((*files).clone(), &self.trust_policy())?;
+        let verified = verify_package_files_arc(files, &self.trust_policy())?;
         let computed_pkg_sha = sha_tag(&jcs_bytes(&json!({"package_id": verified.manifest["package_id"], "files": verified.manifest["files"]})).map_err(StoreError::from)?);
         if computed_pkg_sha != plan_doc["source_package_sha256"].as_str().unwrap_or("") {
             return Err(StoreError::business("MTX-IMPORT-PLAN-STALE", "package content digest differs from ImportPlan"));
@@ -525,6 +707,7 @@ impl TransferService {
                 (tx, res)
             })
         }).await?;
+        self.cache_remove_plan(plan_id);
         Ok(receipt)
     }
 
@@ -552,7 +735,12 @@ impl TransferService {
         // 2. Content-addressed blobs written before DB staging.
         for (rel, bytes) in &pkg.blobs {
             if let Some(hex) = rel.strip_prefix("blobs/sha256/") {
-                write_blob_atomic(&self.cfg.blob_dir, hex, bytes)?;
+                put_transfer_object(
+                    self.engine.store.clone(), self.cfg.s3.clone(), "blob".into(), auth.tenant_id, hex.to_string(), Bytes::from(bytes.clone()), None,
+                ).await?;
+                if let Err(e) = write_blob_atomic(&self.cfg.blob_dir, hex, bytes) {
+                    tracing::warn!(blob = %hex, error = %e, "local blob cache write failed; shared blob storage already persisted");
+                }
             }
         }
 
@@ -1305,7 +1493,7 @@ let vec_mode_in = vec_mode.clone();
         let target_fp = target_prof.computed_fingerprint().map_err(|e| StoreError::invalid_params(e.to_string()))?;
         let mut vectors_present = false;
         let mut pq_rows = Vec::new();
-        for (path, bytes) in &pkg.files {
+        for (path, bytes) in pkg.files.iter() {
             if path.starts_with("vectors/") && path.ends_with(".parquet") {
                 let rows = read_vectors_parquet(bytes.clone())?;
                 if !rows.is_empty() {
@@ -1438,3 +1626,35 @@ fn query_visible_facts<'a>(
     })
 }
 
+pub(crate) fn is_safe_internal_http_ip(ip: &std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            if v4.is_link_local() || v4.is_unspecified() || v4.is_multicast() || v4.is_broadcast() {
+                return false;
+            }
+            v4.is_loopback() || v4.is_private()
+        }
+        std::net::IpAddr::V6(v6) => {
+            let first_seg = v6.segments()[0];
+            let is_ula = (first_seg & 0xfe00) == 0xfc00;
+            v6.is_loopback() || is_ula
+        }
+    }
+}
+
+#[cfg(test)]
+mod transfer_http_guard_tests {
+    #[test]
+    fn internal_ip_allowlist_classification() {
+        use std::net::IpAddr;
+        use std::str::FromStr;
+        assert!(super::is_safe_internal_http_ip(&IpAddr::from_str("127.0.0.1").unwrap()));
+        assert!(super::is_safe_internal_http_ip(&IpAddr::from_str("10.0.3.7").unwrap()));
+        assert!(super::is_safe_internal_http_ip(&IpAddr::from_str("172.18.0.4").unwrap()));
+        assert!(super::is_safe_internal_http_ip(&IpAddr::from_str("192.168.5.9").unwrap()));
+        assert!(!super::is_safe_internal_http_ip(&IpAddr::from_str("169.254.169.254").unwrap()));
+        assert!(!super::is_safe_internal_http_ip(&IpAddr::from_str("8.8.8.8").unwrap()));
+        assert!(super::is_safe_internal_http_ip(&IpAddr::from_str("fd12:3456::1").unwrap()));
+        assert!(!super::is_safe_internal_http_ip(&IpAddr::from_str("fe80::1").unwrap()));
+    }
+}

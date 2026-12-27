@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 memtrace-core.workspace = true
+memtrace-bundle.workspace = true
 memtrace-store.workspace = true
 reqwest.workspace = true
 sqlx.workspace = true
@@ -16,6 +17,7 @@ serde_yaml.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 sha2.workspace = true
+hmac.workspace = true
 base64.workspace = true
 ed25519-dalek.workspace = true
 rand_core.workspace = true

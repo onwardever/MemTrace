@@ -54,15 +54,16 @@ impl Engine {
                     .unwrap_or_else(|| format!("fork-{}", &Uuid::now_v7().simple().to_string()[..8]));
                 let at_seq = if let Some(c) = input.get("commit_id").and_then(Value::as_str) {
                     let cid = Uuid::parse_str(c).map_err(|_| StoreError::invalid_params("commit_id invalid"))?;
+                    let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
                     sqlx::query_scalar::<_, i64>("SELECT local_seq FROM space_commits WHERE space_id=$1 AND commit_id=$2")
-                        .bind(space_id).bind(cid).fetch_optional(&self.store.admin_pool).await?
+                        .bind(space_id).bind(cid).fetch_optional(&admin_pool).await?
                 } else {
                     input.get("local_seq").and_then(Value::as_i64)
                 };
                 let author = auth.principal_id.clone();
                 let agent = auth.agent_id.clone();
                 let nn = new_name.clone();
-                let (new_branch, commit) = self.store.run_in_tenant_tx(auth, |mut tx| {
+                let (new_branch, commit) = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                     
 Box::pin(async move {
@@ -84,7 +85,7 @@ Box::pin(async move {
                 };
                 let commit_id = match input.get("commit_id").and_then(Value::as_str) {
                     Some(c) => Uuid::parse_str(c).map_err(|_| StoreError::invalid_params("commit_id invalid"))?,
-                    None => self.store.run_in_tenant_tx(auth, |mut tx| {
+                    None => self.store.run_space_tx(space_id, auth, |mut tx| {
 
                         
 Box::pin(async move {
@@ -97,7 +98,7 @@ Box::pin(async move {
 }).await?,
                 };
                 let created_by = auth.principal_id.clone();
-                self.store.run_in_tenant_tx(auth, |mut tx| {
+                self.store.run_space_tx(space_id, auth, |mut tx| {
 
                     let tn = tag_name.to_string();
                     
@@ -152,16 +153,17 @@ Box::pin(async move {
                 let dry_run = input.get("dry_run").and_then(Value::as_bool).unwrap_or(true);
                 if dry_run {
                     return Ok(json!({
-                        "action": "merge", "status": "dry_run", "branch_id": src_branch,
+                        "action": "merge", "status": "dry_run", "branch_id": src_branch, "target_branch_id": target_branch,
                         "commit_id": src_head, "diff": diff, "conflicts": conflicts,
                     }));
                 }
 
                 if let Some(exp) = input.get("expected_target_commit_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) {
+                    let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
                     let cur_head: Option<Uuid> = sqlx::query_scalar("SELECT head_commit_id FROM branches WHERE space_id=$1 AND branch_id=$2")
-                        .bind(space_id).bind(target_branch).fetch_optional(&self.store.admin_pool).await?.flatten();
+                        .bind(space_id).bind(target_branch).fetch_optional(&admin_pool).await?.flatten();
                     if cur_head != Some(exp) {
-                        return Ok(json!({"action": "merge", "status": "conflict", "branch_id": target_branch, "diff": diff, "conflicts": conflicts}));
+                        return Ok(json!({"action": "merge", "status": "conflict", "branch_id": target_branch, "target_branch_id": target_branch, "diff": diff, "conflicts": conflicts}));
                     }
                 }
 
@@ -169,7 +171,7 @@ Box::pin(async move {
                     let payload = json!({"source_branch_id": src_branch, "target_branch_id": target_branch, "events": serde_json::to_value(&events).unwrap_or(Value::Null), "diff": diff});
                     let proposal_id = Uuid::now_v7();
                     let tc = target_branch;
-                    self.store.run_in_tenant_tx(auth, |mut tx| {
+                    self.store.run_space_tx(space_id, auth, |mut tx| {
 
                         
 Box::pin(async move {
@@ -186,14 +188,14 @@ Box::pin(async move {
 })
 }).await?;
                     return Ok(json!({
-                        "action": "merge", "status": "approval_required", "branch_id": src_branch,
+                        "action": "merge", "status": "approval_required", "branch_id": src_branch, "target_branch_id": target_branch,
                         "proposal_id": proposal_id, "diff": diff, "conflicts": conflicts,
                     }));
                 }
 
                 let msg = input.get("message").and_then(Value::as_str).unwrap_or("three-way merge").to_string();
                 let ev_count = events.len();
-                let commit = self.store.run_in_tenant_tx(auth, |mut tx| {
+                let commit = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                     
 Box::pin(async move {
@@ -207,7 +209,7 @@ Box::pin(async move {
 })
 }).await?;
                 Ok(json!({
-                    "action": "merge", "status": "completed", "branch_id": src_branch, "commit_id": commit.commit_id,
+                    "action": "merge", "status": "completed", "branch_id": src_branch, "target_branch_id": target_branch, "commit_id": commit.commit_id,
                     "diff": diff, "conflicts": [],
                 }))
             }
@@ -219,7 +221,7 @@ Box::pin(async move {
                 };
                 let cid = input.get("commit_id").and_then(Value::as_str).ok_or_else(|| StoreError::invalid_params("commit_id required for revert"))?;
                 let target_cid = Uuid::parse_str(cid).map_err(|_| StoreError::invalid_params("commit_id invalid"))?;
-                let commit = self.store.run_in_tenant_tx(auth, |mut tx| {
+                let commit = self.store.run_space_tx(space_id, auth, |mut tx| {
 
                     
 Box::pin(async move {
@@ -261,7 +263,7 @@ Box::pin(async move {
     }
 
     pub async fn compute_branch_diff(&self, auth: &AuthContext, space_id: Uuid, a_branch: Uuid, b_branch: Uuid, at_seq: Option<i64>) -> SResult<(Value, Vec<Value>)> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -300,7 +302,7 @@ Box::pin(async move {
     }
 
     pub async fn plan_three_way_merge(&self, auth: &AuthContext, space_id: Uuid, src_branch: Uuid, target_branch: Uuid) -> SResult<(Vec<BranchEventSpec>, Value, Vec<Value>, Uuid)> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -361,7 +363,8 @@ Box::pin(async move {
     }
 
     async fn rebase_branch(&self, tenant_id: Uuid, auth: &AuthContext, space_id: Uuid, branch_id: Uuid, target_branch_str: Option<&str>) -> SResult<Value> {
-        let mut tx = self.store.admin_pool.begin().await?;
+        let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
+        let mut tx = admin_pool.begin().await?;
         let ticket = auth.mint_ticket(&self.store.ticket_key, 120)?;
         sqlx::query("SELECT set_config('app.authz_ticket', $1, true)").bind(&ticket).execute(&mut *tx).await?;
         let brow = sqlx::query("SELECT parent_branch_id, head_local_seq, head_commit_id FROM branches WHERE tenant_id=$1 AND space_id=$2 AND branch_id=$3 FOR UPDATE")
@@ -416,7 +419,7 @@ Box::pin(async move {
     }
 
     pub async fn resolve_branch_meta_for_read(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid) -> SResult<crate::commits::BranchMeta> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {
@@ -430,7 +433,7 @@ Box::pin(async move {
     }
 
     pub async fn effective_local_seq_for_branch(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid, commit_pin: Option<Uuid>, known_at: Option<chrono::DateTime<chrono::Utc>>) -> SResult<(i64, Uuid)> {
-        self.store.run_in_tenant_tx(auth, |mut tx| {
+        self.store.run_space_tx(space_id, auth, |mut tx| {
 
             
 Box::pin(async move {

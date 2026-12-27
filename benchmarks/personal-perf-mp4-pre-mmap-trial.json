@@ -1,0 +1,179 @@
+{
+  "report_type": "memtrace-personal-benchmark-mp4",
+  "generated_at_utc": "2026-12-27T05:22:33Z",
+  "environment": {
+    "cpu_model": "Intel(R) Core(TM) i9-14900HX",
+    "cgroup_cpu_max": "400000 100000",
+    "logical_cpus_visible_in_container": 32,
+    "cgroup_memory_max_bytes": "2147483648",
+    "cgroup_memory_swap_max_bytes": "0",
+    "vm_or_host_mem_total_mb": 7798.0,
+    "kernel": "6.6.114.1-microsoft-standard-WSL2",
+    "os": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "libc": "glibc 2.36",
+    "tmp_fs_type": "overlay",
+    "rust_profile": "release: opt-level=3, lto='thin', codegen-units=16 (crates/memtrace-personal/Cargo.toml)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "image": "memtrace-rust-dev:local",
+    "cli_binary_size_mb": 32.21,
+    "bench_binary_size_mb": 22.55,
+    "configured_container_limits": {
+      "memory": "2g",
+      "memory_swap": "2g",
+      "cpus": "4"
+    },
+    "isolation_note": "Each scale runs as its own fresh process inside a dedicated temporary Docker container with hard cgroup memory limit and zero swap. Any internal OOM kill hits only that test process and is recorded via cgroup memory.events oom_kill delta; container is always removed in finally."
+  },
+  "methodology": {
+    "dataset": "Seeded in batched writer transactions (500 episodes/batch) with production tables, upsert_search_doc FTS maintenance, local feature-hash 1024-d vectors and branch_assertion_events. For target N the seeder also inserts 1 evidence episode per fact (N/4 facts) -> actual episode vector rows = 1.25*N and fact vector rows = 0.25*N; exact SQL COUNTs recorded per scale.",
+    "remember_write": "2000 sequential real execute_tool('memtrace_remember', kind=episode) calls measured individually after seeding.",
+    "query_modes": "memtrace_recall channels=['bm25'], ['dense'], all channels (local-deterministic offline embedder, 0 external model HTTP calls), and memtrace_context token_budget=2000; 2 warmup + N measured samples.",
+    "export_import": "Default PersonalExportOptions (include_vectors=true, Ed25519 signed) -> pack_export_files(use_zstd=false) -> plan_import_from_bytes (signer key_id pinned) -> execute_import_plan into a separate fresh target engine in-process; stage durations, package bytes and process RSS sampled. Enabled for size <= export_import_max_size.",
+    "cold_start_and_stdio": "Online backup snapshot copied to fresh dirs; real memtrace-personal binary `serve` cold start to /healthz HTTP 200 and MCP stdio initialize + 200 tools/call memtrace_recall round-trips measured.",
+    "memory_metrics": "process_peak_rss_hwm_mb is bench process VmHWM; cgroup_memory_peak_mb is cgroup v2 memory.peak (includes reclaimable page cache of DB/snapshot/tar files) under hard 2GB cap with 0 swap; oom_kill_delta from cgroup memory.events."
+  },
+  "baseline_before_mp4_optimization": {
+    "measured_at_same_machine_and_image_before_mp4_memory_search_changes": true,
+    "size_10000": {
+      "remember_write_ops_per_sec": 1072.0,
+      "remember_write_latency_p50_ms": 0.33,
+      "remember_write_latency_p95_ms": 5.1,
+      "recall_bm25_p50_ms": 26.56,
+      "recall_bm25_p95_ms": 39.56,
+      "recall_dense_p50_ms": 51.89,
+      "recall_dense_p95_ms": 60.58,
+      "recall_all_p50_ms": 70.42,
+      "recall_all_p95_ms": 84.89,
+      "context_p50_ms": 63.47,
+      "context_p95_ms": 79.05,
+      "dense_episode_vector_blob_scan_only_p50_ms": 21.57,
+      "cold_start_to_healthz_ms": 8.76,
+      "package_bytes_mb": 88.4,
+      "process_peak_rss_hwm_mb_approx": 1000.0
+    },
+    "size_100000_baseline_outcome": "OOM killed (SIGKILL exit 137, cgroup oom_kill=1) during export/import: serde_json::Value record trees + DomainContext::from_records r.clone() deep copies + verified.clone()/files.clone() and Vec<VectorRow> + parquet c5 buffer + SharedBuf final .clone() multiplied multi-GB peaks; also dense channel built full HashSet valid-ID maps and scanned branch_assertion_events per query."
+  },
+  "main_scales": [
+    {
+      "size": 10000,
+      "label": "main",
+      "rc": 0,
+      "timeout": false,
+      "wall_secs": 50.66,
+      "cgroup_memory_peak_mb": 908.32,
+      "oom_delta": 0,
+      "oom_kill_delta": 0,
+      "stderr_tail": [
+        "[bench:main_10000] seeding size=10000 under /tmp/mt-bench/work_main_10000",
+        "[bench:main_10000] size=10000 summary: {\"cold_start_and_stdio\":{\"cold_start_to_healthz_ms\":10.49,\"stdio_child_peak_observed_rss_mb\":31.3,\"stdio_tools_call_bm25_ms\":{\"max_ms\":70.07,\"mean_ms\":33.03,\"n\":200,\"p50_ms\":29.39,\"p95_ms\":44.9,\"p99_ms\":49.21}},\"context_pack_assembly_no_model_http\":{\"max_ms\":134.26,\"mean_ms\":91.53,\"n\":80,\"p50_ms\":90.69,\"p95_ms\":114.26,\"p99_ms\":133.74},\"dense_episode_vector_blob_scan_only_ms\":18.05,\"episode_vector_rows\":12500,\"export_import_vectors\":{\"export_pack_ms\":766.0,\"import_execute_ms\":2452.4,\"import_plan_ms\":492.2,\"import_status\":\"completed\",\"ok\":true,\"package_bytes_mb\":22.83,\"rss_after_export_mb\":149.8,\"rss_after_import_mb\":192.0,\"rss_before_export_mb\":30.7,\"skipped\":false,\"vector_mode\":\"reuse_vectors\"},\"fact_vector_rows\":2500,\"label\":\"main_10000\",\"memory_db_size_mb\":119.03,\"process_peak_rss_hwm_mb\":191.7,\"recall_all_channels_no_model_http\":{\"max_ms\":139.82,\"mean_ms\":95.85,\"n\":80,\"p50_ms\":94.39,\"p95_ms\":128.48,\"p99_ms\":138.56},\"recall_bm25_only\":{\"max_ms\":107.29,\"mean_ms\":40.4,\"n\":80,\"p50_ms\":37.21,\"p95_ms\":55.47,\"p99_ms\":64.06},\"recall_dense_only\":{\"max_ms\":111.04,\"mean_ms\":66.27,\"n\":80,\"p50_ms\":66.46,\"p95_ms\":87.17,\"p99_ms\":90.73},\"remember_write_latency_ms\":{\"max_ms\":20.52,\"mean_ms\":0.86,\"n\":2000,\"p50_ms\":0.33,\"p95_ms\":5.04,\"p99_ms\":11.42},\"remember_write_n\":2000,\"remember_write_ops_per_sec\":1159.5,\"seed_rows_per_sec_approx\":6172.9,\"seed_wall_secs\":1.62,\"seeded_episode_rows_total_incl_fact_evidence\":12500,\"seeded_fact_revision_rows\":2500,\"target_episodes\":10000,\"target_episodes_requested\":10000,\"vector_dim\":1024}",
+        "[bench:main_10000] wrote report to /tmp/mt-bench/out_main_10000.json"
+      ],
+      "completed": true,
+      "result": {
+        "cold_start_and_stdio": {
+          "cold_start_to_healthz_ms": 10.49,
+          "stdio_child_peak_observed_rss_mb": 31.3,
+          "stdio_tools_call_bm25_ms": {
+            "max_ms": 70.07,
+            "mean_ms": 33.03,
+            "n": 200,
+            "p50_ms": 29.39,
+            "p95_ms": 44.9,
+            "p99_ms": 49.21
+          }
+        },
+        "context_pack_assembly_no_model_http": {
+          "max_ms": 134.26,
+          "mean_ms": 91.53,
+          "n": 80,
+          "p50_ms": 90.69,
+          "p95_ms": 114.26,
+          "p99_ms": 133.74
+        },
+        "dense_episode_vector_blob_scan_only_ms": 18.05,
+        "episode_vector_rows": 12500,
+        "export_import_vectors": {
+          "export_pack_ms": 766.0,
+          "import_execute_ms": 2452.4,
+          "import_plan_ms": 492.2,
+          "import_status": "completed",
+          "ok": true,
+          "package_bytes_mb": 22.83,
+          "rss_after_export_mb": 149.8,
+          "rss_after_import_mb": 192.0,
+          "rss_before_export_mb": 30.7,
+          "skipped": false,
+          "vector_mode": "reuse_vectors"
+        },
+        "fact_vector_rows": 2500,
+        "label": "main_10000",
+        "memory_db_size_mb": 119.03,
+        "process_peak_rss_hwm_mb": 191.7,
+        "recall_all_channels_no_model_http": {
+          "max_ms": 139.82,
+          "mean_ms": 95.85,
+          "n": 80,
+          "p50_ms": 94.39,
+          "p95_ms": 128.48,
+          "p99_ms": 138.56
+        },
+        "recall_bm25_only": {
+          "max_ms": 107.29,
+          "mean_ms": 40.4,
+          "n": 80,
+          "p50_ms": 37.21,
+          "p95_ms": 55.47,
+          "p99_ms": 64.06
+        },
+        "recall_dense_only": {
+          "max_ms": 111.04,
+          "mean_ms": 66.27,
+          "n": 80,
+          "p50_ms": 66.46,
+          "p95_ms": 87.17,
+          "p99_ms": 90.73
+        },
+        "remember_write_latency_ms": {
+          "max_ms": 20.52,
+          "mean_ms": 0.86,
+          "n": 2000,
+          "p50_ms": 0.33,
+          "p95_ms": 5.04,
+          "p99_ms": 11.42
+        },
+        "remember_write_n": 2000,
+        "remember_write_ops_per_sec": 1159.5,
+        "seed_rows_per_sec_approx": 6172.9,
+        "seed_wall_secs": 1.62,
+        "seeded_episode_rows_total_incl_fact_evidence": 12500,
+        "seeded_fact_revision_rows": 2500,
+        "target_episodes": 10000,
+        "target_episodes_requested": 10000,
+        "vector_dim": 1024
+      }
+    },
+    {
+      "size": 100000,
+      "label": "main",
+      "rc": 137,
+      "completed": false,
+      "helper_stdout": "",
+      "helper_stderr": ""
+    },
+    {
+      "size": 200000,
+      "label": "main",
+      "rc": 1,
+      "completed": false,
+      "helper_stdout": "",
+      "helper_stderr": "Error response from daemon: container cfa6b37498d45989fd4cd1576eb75fa4d50b601eeb8c1e6033aada3177ed2238 is not running\n"
+    }
+  ],
+  "sweep_scales": [],
+  "mock_http_embedding_latency": {
+    "error": "mock-embed failed",
+    "rc": 1,
+    "stdout_tail": "",
+    "stderr_tail": "Error response from daemon: No such container: mt-perf-isolated\n"
+  }
+}

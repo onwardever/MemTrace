@@ -216,7 +216,7 @@ pub fn parse_facts_from_llm_content(content: &str) -> SResult<Vec<Value>> {
 
 impl LlmExtractor for OpenAiCompatibleExtractor {
     fn model_snapshot(&self) -> String {
-        format!("openai:{}-prompt-v2", self.model)
+        format!("openai:{}-prompt-v3", self.model)
     }
 
     fn extract<'a>(&'a self, text: &'a str) -> Pin<Box<dyn std::future::Future<Output = SResult<Vec<Value>>> + Send + 'a>> {
@@ -225,7 +225,7 @@ impl LlmExtractor for OpenAiCompatibleExtractor {
                 "You extract durable long-term memory facts from Chinese or English text.\n\
                  Return ONLY a JSON object {{\"facts\":[...]}} with 0 to 10 atomic facts. Each fact object has:\n\
                  - \"predicate_id\": lowercase snake_case identifier matching ^[a-z][a-z0-9_]{{1,63}}$. Prefer these canonical predicates when applicable: lives_in_city, works_at, job_title, preferred_editor, uses_language, likes, dislikes, allergic_to, nickname, lives_in; otherwise a concise English noun-phrase snake_case predicate (e.g. release_window, favorite_food, preferred_language, planned_exercise).\n\
-                 - \"object_text\": concise string value of the fact (e.g. city name \"合肥\", product, version, activity). Use \"object_value\" instead only for numeric/boolean values.\n\
+                 - \"object_text\": concise string value of the fact (e.g. city name \"合肥\", product, version, activity). Use \"object_value\" instead only for numeric/boolean values. Optional \"subject_text\": entity name of an explicitly named third-party subject (e.g. \"系统B\", \"Alice\") when the fact is about that entity rather than the speaker; omit when subject is the speaker or unspecified.\n\
                  - \"quote\": exact contiguous substring copied verbatim from the input supporting this fact (never invent or translate the quote).\n\
                  - \"scope\": object (use {{\"environment\":\"work\"}} or {{\"environment\":\"personal\"}} only when context clearly states environment).\n\
                  - \"modality\": \"actual\" | \"planned\" | \"hypothetical\" | \"reported\" (plans use \"planned\", rumors/hearsay use \"reported\").\n\

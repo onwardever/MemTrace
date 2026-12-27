@@ -17,6 +17,12 @@ spec:
       topologySpreadConstraints:
       - maxSkew: 1
         topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: memtrace-gateway
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
         whenUnsatisfiable: ScheduleAnyway
         labelSelector:
           matchLabels:
@@ -25,6 +31,53 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         fsGroup: 10001
+      volumes:
+      - name: tmp-dir
+        emptyDir: {}
+      - name: data-cache
+        emptyDir:
+          sizeLimit: 2Gi
+      - name: signing-keys
+        secret:
+          secretName: memtrace-signing-key
+          optional: true
+      initContainers:
+      - name: wait-for-migrations
+        image: memtrace/server:0.1.0
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-ec"]
+        args:
+        - |
+          for i in $$(seq 1 120); do
+            if /usr/local/bin/memtrace doctor >/tmp/doctor_init.log 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          cat /tmp/doctor_init.log >&2
+          exit 1
+        env:
+        - name: POSTGRES_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
+        volumeMounts:
+        - name: tmp-dir
+          mountPath: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
       containers:
       - name: memtrace
         image: memtrace/server:0.1.0
@@ -36,22 +89,71 @@ spec:
         ports:
         - containerPort: 8765
         env:
+        - name: POSTGRES_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: username
         - name: POSTGRES_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: memtrace-superuser
+              name: memtrace-service-db
               key: password
         - name: DATABASE_URL
-          value: postgresql://postgres:$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
+          value: postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
         - name: MEMTRACE_PUBLIC_BASE_URL
           value: https://memory.example.com
         - name: MEMTRACE_LISTEN
           value: 0.0.0.0:8765
+        - name: MEMTRACE_DATA_DIR
+          value: /var/lib/memtrace/data
+        - name: MEMTRACE_TRANSFER_ALLOW_PRIVATE_HTTP
+          value: 'true'
+        - name: MEMTRACE_SIGNING_KEY_FILE
+          value: /etc/memtrace/signing/ed25519-private.pem
+        - name: MEMTRACE_TRUSTED_PUBLIC_KEYS_FILE
+          value: /etc/memtrace/signing/trusted_public_keys.pem
+        - name: MEMTRACE_ALLOW_UNSIGNED_IMPORT
+          value: 'false'
+        - name: MEMTRACE_S3_ENDPOINT
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-s3
+              key: endpoint
+              optional: true
+        - name: MEMTRACE_S3_BUCKET
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-s3
+              key: bucket
+              optional: true
+        - name: MEMTRACE_S3_ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-s3
+              key: access_key
+              optional: true
+        - name: MEMTRACE_S3_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-s3
+              key: secret_key
+              optional: true
+        - name: MEMTRACE_S3_REGION
+          value: us-east-1
         - name: MEMTRACE_BEARER_TOKEN
           valueFrom:
             secretKeyRef:
               name: memtrace-api
               key: bearer-token
+        volumeMounts:
+        - name: tmp-dir
+          mountPath: /tmp
+        - name: data-cache
+          mountPath: /var/lib/memtrace
+        - name: signing-keys
+          mountPath: /etc/memtrace/signing
+          readOnly: true
         readinessProbe:
           httpGet:
             path: /readyz
@@ -72,7 +174,7 @@ spec:
             memory: 2Gi
         securityContext:
           allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop:
             - ALL
@@ -108,6 +210,16 @@ spec:
         type: Utilization
         averageUtilization: 65
 ---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-gateway-pdb
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: memtrace-gateway
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -124,27 +236,101 @@ spec:
       labels:
         app: memtrace-worker
     spec:
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector:
+          matchLabels:
+            app: memtrace-worker
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app: memtrace-worker
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        fsGroup: 10001
+      volumes:
+      - name: tmp-dir
+        emptyDir: {}
+      - name: data-cache
+        emptyDir:
+          sizeLimit: 2Gi
+      initContainers:
+      - name: wait-for-migrations
+        image: memtrace/server:0.1.0
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/sh", "-ec"]
+        args:
+        - |
+          for i in $$(seq 1 120); do
+            if /usr/local/bin/memtrace doctor >/tmp/doctor_init.log 2>&1; then
+              exit 0
+            fi
+            sleep 5
+          done
+          cat /tmp/doctor_init.log >&2
+          exit 1
+        env:
+        - name: POSTGRES_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: username
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: password
+        - name: DATABASE_URL
+          value: postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
+        volumeMounts:
+        - name: tmp-dir
+          mountPath: /tmp
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
       containers:
       - name: worker
         image: memtrace/server:0.1.0
         args:
         - worker
         env:
+        - name: POSTGRES_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: memtrace-service-db
+              key: username
         - name: POSTGRES_PASSWORD
           valueFrom:
             secretKeyRef:
-              name: memtrace-superuser
+              name: memtrace-service-db
               key: password
         - name: DATABASE_URL
-          value: postgresql://postgres:$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
+          value: postgresql://$(POSTGRES_USERNAME):$(POSTGRES_PASSWORD)@memtrace-meta-rw:5432/memtrace_meta
+        - name: MEMTRACE_DATA_DIR
+          value: /var/lib/memtrace/data
+        - name: MEMTRACE_TRANSFER_ALLOW_PRIVATE_HTTP
+          value: 'true'
         - name: MEMTRACE_BEARER_TOKEN
           valueFrom:
             secretKeyRef:
               name: memtrace-api
               key: bearer-token
+        volumeMounts:
+        - name: tmp-dir
+          mountPath: /tmp
+        - name: data-cache
+          mountPath: /var/lib/memtrace
         resources:
           requests:
             cpu: 250m
@@ -153,6 +339,17 @@ spec:
             memory: 1Gi
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop:
             - ALL
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: memtrace-worker-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: memtrace-worker

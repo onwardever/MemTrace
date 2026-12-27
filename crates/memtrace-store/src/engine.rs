@@ -24,6 +24,11 @@ pub struct EngineConfig {
     pub hnsw_ef_search: i32,
     pub partial_hnsw_build_enabled: bool,
     pub max_partial_hnsw_indexes: i64,
+    pub s3: Option<memtrace_core::s3::S3Config>,
+    pub consolidate_interval_seconds: i64,
+    pub consolidate_min_new_changes: i64,
+    pub consolidate_auto_mode: String,
+    pub recall_candidate_pool_limit: i64,
 }
 
 impl Default for EngineConfig {
@@ -39,6 +44,11 @@ impl Default for EngineConfig {
             hnsw_ef_search: 256,
             partial_hnsw_build_enabled: true,
             max_partial_hnsw_indexes: 256,
+            s3: None,
+            consolidate_interval_seconds: 3600,
+            consolidate_min_new_changes: 10,
+            consolidate_auto_mode: "propose".into(),
+            recall_candidate_pool_limit: 5000,
         }
     }
 }
@@ -102,7 +112,11 @@ impl Engine {
         let out = loop {
             attempt += 1;
             match self.dispatch_tool(auth, tool, input).await {
-                Err(e) if e.retryable && attempt < 12 => {
+                Err(e) if attempt < 12 && (e.retryable
+                    || (e.code == "MTX-WRITE-FENCED" && e.latest.as_ref().and_then(|v| v.get("state")).and_then(Value::as_str) == Some("read_only"))) => {
+                    if e.code == "MTX-WRITE-FENCED" {
+                        self.store.invalidate_all_space_pool_caches();
+                    }
                     tokio::time::sleep(std::time::Duration::from_millis((2u64 << attempt.min(6)).min(200))).await;
                     continue;
                 }

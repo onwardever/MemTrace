@@ -36,6 +36,8 @@ class MemTraceClient:
         auto_idempotency: bool = True,
         tool_manifest: ToolManifestSource = None,
         default_space_id: Optional[str] = None,
+        retry_on_write_fenced: bool = True,
+        extra_retryable_codes: Optional[Iterable[str]] = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -44,6 +46,8 @@ class MemTraceClient:
         self.auto_idempotency = auto_idempotency
         self.tool_manifest = tool_manifest
         self.default_space_id = default_space_id
+        self.retry_on_write_fenced = retry_on_write_fenced
+        self.extra_retryable_codes = {str(c) for c in (extra_retryable_codes or [])}
 
     def _resolve_tool_manifest(self, override: ToolManifestSource = None) -> Optional[List[Dict[str, Any]]]:
         src = override if override is not None else self.tool_manifest
@@ -62,7 +66,13 @@ class MemTraceClient:
                 out.append(entry)
         return out
 
-    def _open(self, method: str, path: str, body: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    def _open(
+        self,
+        method: str,
+        path: str,
+        body: Optional[Dict[str, Any]],
+        allow_fenced_retry: bool = False,
+    ) -> Dict[str, Any]:
         url = f"{self.base_url}{path}"
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
         headers = {"Accept": "application/json"}
@@ -82,9 +92,26 @@ class MemTraceClient:
                 payload = json.loads(raw.decode("utf-8")) if raw else {}
             except Exception:
                 payload = {"raw": raw.decode("utf-8", errors="replace")}
-            if e.code in (429, 502, 503, 504):
-                raise _RetryableHTTPError(e.code, payload) from e
-            code = str(payload.get("error", f"HTTP_{e.code}")) if isinstance(payload, dict) else f"HTTP_{e.code}"
+            retry_after: Optional[float] = None
+            try:
+                ra = e.headers.get("Retry-After") if e.headers else None
+                if ra is not None:
+                    retry_after = max(0.0, min(5.0, float(str(ra).strip())))
+            except Exception:
+                retry_after = None
+
+            code = str(payload.get("code") or payload.get("error") or f"HTTP_{e.code}") if isinstance(payload, dict) else f"HTTP_{e.code}"
+            latest = payload.get("latest") if isinstance(payload, dict) and isinstance(payload.get("latest"), dict) else None
+            fenced_stale_ro = code == "MTX-WRITE-FENCED" and (latest is None or latest.get("state") == "read_only")
+            is_retryable = (
+                e.code in (429, 502, 503, 504)
+                or (isinstance(payload, dict) and payload.get("retryable") is True)
+                or code == "MTX-CAUSAL-LAG"
+                or code in self.extra_retryable_codes
+                or (allow_fenced_retry and self.retry_on_write_fenced and fenced_stale_ro)
+            )
+            if is_retryable:
+                raise _RetryableHTTPError(e.code, payload, retry_after=retry_after) from e
             msg = payload.get("public_message") or payload.get("message") if isinstance(payload, dict) else str(payload)
             raise MemTraceError(e.code, code, msg or f"HTTP {e.code}", payload) from e
 
@@ -96,13 +123,15 @@ class MemTraceClient:
             except _RetryableHTTPError as e:
                 if not retryable or attempt >= self.max_retries:
                     payload = e.payload if isinstance(e.payload, dict) else {}
-                    code = str(payload.get("error", f"HTTP_{e.status}"))
+                    code = str(payload.get("code") or payload.get("error") or f"HTTP_{e.status}")
                     msg = payload.get("message", f"HTTP {e.status} after retries")
                     raise MemTraceError(e.status, code, msg, e.payload) from e
+                hint = e.retry_after
             except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException) as e:
                 if not retryable or attempt >= self.max_retries:
                     raise MemTraceError(0, "NETWORK_ERROR", f"transport failure after retries: {e}", None) from e
-            delay = min(0.05 * (2 ** attempt), 2.0) + random.uniform(0, 0.03)
+                hint = None
+            delay = hint if hint is not None else (min(0.05 * (2 ** attempt), 2.0) + random.uniform(0, 0.03))
             attempt += 1
             time.sleep(delay)
 
@@ -121,7 +150,9 @@ class MemTraceClient:
                 args["idempotency_key"] = str(uuid.uuid4())
 
         path = f"/v1/tools/{tool_name}"
-        return self._with_retries(lambda: self._open("POST", path, args), retryable=True)
+        idem_safe = self.auto_idempotency or idempotency_key is not None or "idempotency_key" in args
+        allow_fenced = tool_name in ("memtrace_remember", "memtrace_correct") and idem_safe
+        return self._with_retries(lambda: self._open("POST", path, args, allow_fenced_retry=allow_fenced), retryable=True)
 
     def remember(
         self,
@@ -339,7 +370,8 @@ class MemTraceClient:
 
 
 class _RetryableHTTPError(Exception):
-    def __init__(self, status: int, payload: Any):
+    def __init__(self, status: int, payload: Any, retry_after: Optional[float] = None):
         super().__init__(f"retryable HTTP {status}")
         self.status = status
         self.payload = payload
+        self.retry_after = retry_after

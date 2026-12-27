@@ -298,7 +298,8 @@ fn collect_errors(v: &Validator, instance: &Value) -> Vec<String> {
     let mut errs: Vec<String> = v.iter_errors(instance).map(|e| {
         let path = e.instance_path().to_string();
         let kind = format!("{:?}", e.kind());
-        format!("{path}: {}", &kind[..kind.len().min(120)])
+        let kind_trunc: String = kind.chars().take(120).collect();
+        format!("{path}: {kind_trunc}")
     }).collect();
     errs.sort();
     errs
@@ -310,4 +311,17 @@ fn build_validator(doc: &Value) -> Result<Validator, CoreError> {
         .should_validate_formats(true)
         .build(doc)
         .map_err(|e| CoreError::Schema(format!("schema compile error: {e}")))
+}
+
+#[cfg(test)]
+mod utf8_error_collect_tests {
+    #[test]
+    fn long_cjk_validation_error_debug_does_not_panic_on_byte_120() {
+        let mut row: serde_json::Value = serde_json::from_str(
+            r#"{"record_type":"branch","record_version":1,"branch_id":"00000000-0000-0000-0000-000000000001","space_id":"00000000-0000-0000-0000-000000000002","name":"测试","parent_branch_id":null,"fork_parent_local_seq":null,"head_local_seq":1,"head_commit_id":"00000000-0000-0000-0000-000000000003","status":"非法状态枚举值-前后有较长中文上下文用来触发错误信息超过一百二十字节边界"}"#,
+        ).unwrap();
+        row["name"] = serde_json::Value::String("前".repeat(200));
+        let errs = super::SchemaRegistry::global().validate_record_by_type(&row).unwrap();
+        assert!(!errs.is_empty(), "invalid Chinese enum/string must produce schema errors without UTF-8 slicing panic");
+    }
 }
