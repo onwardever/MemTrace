@@ -301,6 +301,9 @@ def main():
         wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
         assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"
         assert "\r" not in pathlib.Path(wf).read_text(encoding="utf-8"), f"CI workflow must use LF: {wf}"
+    pr_rel = pathlib.Path(".github/workflows/personal-release.yml").read_text(encoding="utf-8")
+    assert "--package @tauri-apps/cli@2.13.1 -- tauri build" in pr_rel, "Tauri CLI build must use explicit --package ... -- tauri syntax to avoid npm npx subcommand parsing ambiguity"
+    assert "tag_name: ${{ inputs.release_tag || github.ref_name }}" in pr_rel, "action-gh-release must specify tag_name for manual workflow_dispatch publishing"
     print("cargo-deny/parquet security pins, Patroni native env, online HNSW guards, script AST and CI YAML checks OK")
 
     assert pathlib.Path("Dockerfile").exists()

@@ -8,6 +8,11 @@ on:
         required: true
         default: false
         type: boolean
+      release_tag:
+        description: 'Existing tag name to attach release assets to when publishing from workflow_dispatch (e.g. v0.1.0); defaults to current ref tag name'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
@@ -165,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           cd desktop
-          npx --yes @tauri-apps/cli@2 tauri build --bundles "${{ matrix.bundles }}" -- --locked
+          npx --yes --package @tauri-apps/cli@2.13.1 -- tauri build --bundles "${{ matrix.bundles }}" -- --locked
 
       - name: Package Tauri bundles (smoke CLI without duplicating portable artifact) and checksum
         shell: bash
@@ -226,6 +231,7 @@ jobs:
       - name: Create or update GitHub Release with SHA256SUMS and safety notes
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release_tag || github.ref_name }}
           files: release-files/*
           fail_on_unmatched_files: true
           generate_release_notes: true

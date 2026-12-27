@@ -133,7 +133,7 @@ cargo build --manifest-path crates/memtrace-personal/Cargo.toml --release --lock
 # 方式 B：Tauri 桌面可执行文件（不生成安装包，仅编译桌面壳二进制）
 cargo build --manifest-path desktop/src-tauri/Cargo.toml --release --locked
 # 方式 C：生成平台桌面安装包（NSIS/MSI、dmg、deb/AppImage 等，由平台与 --bundles 参数决定）
-(cd desktop && npx --yes @tauri-apps/cli@2 tauri build -- --locked)
+(cd desktop && npx --yes --package @tauri-apps/cli@2.13.1 -- tauri build -- --locked)
 ```
 
 CLI 默认二进制路径为 `crates/memtrace-personal/target/release/memtrace-personal`（Windows 为 `memtrace-personal.exe`）；若设了环境变量 `CARGO_TARGET_DIR` 则以该目录为准（本仓库 CI 与 Linux 发布构建统一设 `CARGO_TARGET_DIR` 为仓库根 `target`，桌面二进制在 `target/release/memtrace-personal-desktop`）。跳过前端 `npm run build` 时 `build.rs` 仍可编译，但 `serve` 只会提供占位提示页（`/papi/auth/session` 返回 `bundle_present=false`）。Linux 编译/运行 Tauri 桌面需系统安装 WebKitGTK 4.1 开发库（如 Ubuntu 22.04：`libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libayatana-appindicator3-dev librsvg2-dev`）。
