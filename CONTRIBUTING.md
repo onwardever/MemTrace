@@ -76,6 +76,8 @@ docker rm -fv memtrace-pg17 memtrace-pg18 memtrace-zot memtrace-minio
 docker network rm mt-ci
 ```
 
+> 磁盘较小（如标准 CI runner 磁盘接近满）时，建议在测试容器环境变量中设置 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`（本项目 CI 也如此配置，可省去十几 GB 的调试符号与增量缓存），且不必重复执行 `cargo build --workspace`（`verify-all.sh` 会执行 release 构建与全量测试编译）。
+
 关于 `scripts/verify-all.sh` 的环境变量：`TEST_THREADS` 控制测试线程数（默认 4），`SKIP_DEPLOY_VALIDATE=1` 跳过宿主 `validate-deployments.py`（在精简 Rust 构建容器内没有 docker compose 时很有用）。注意脚本里导出的 `MEMTRACE_TEST_PG17_HOST`/`MEMTRACE_TEST_PG18_HOST` 只影响 `verify-all.sh` 末尾的 CLI 冒烟库连接，不改变集成测试代码 `common/mod.rs` 中写死的 `PG17_HOST`/`PG18_HOST` 常量。
 
 ## 常用单项检查命令

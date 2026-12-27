@@ -17,6 +17,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Free disk space on GitHub-hosted runner
+        if: ${{ runner.environment == 'github-hosted' }}
+        run: |
+          set -euo pipefail
+          df -h / || true
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/microsoft/msedge /usr/local/share/boost || true
+          df -h / || true
+
       - name: Fetch pinned pgvector and pg_textsearch sources
         run: bash scripts/fetch-vendor.sh
 
@@ -84,13 +92,12 @@ jobs:
           set -euo pipefail
           docker run --rm --network mt-ci \
             -v "$PWD:/work" -w /work \
-            -e CARGO_HTTP_MULTIPLEXING=false -e CARGO_BUILD_JOBS=4 \
+            -e CARGO_HTTP_MULTIPLEXING=false -e CARGO_BUILD_JOBS=4 -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_PROFILE_TEST_DEBUG=0 -e CARGO_INCREMENTAL=0 \
             -e SKIP_DEPLOY_VALIDATE=1 -e TEST_THREADS=4 \
             -e RUST_LOG=warn -e MEMTRACE_SMOKE_REPORT=/tmp/cli-e2e.json \
             memtrace/rust-dev:ci bash -c '
               set -euo pipefail
               cargo clippy --version || rustup component add clippy
-              cargo build --workspace
               bash scripts/verify-all.sh
               python3 scripts/smoke_cli_e2e.py
             '
