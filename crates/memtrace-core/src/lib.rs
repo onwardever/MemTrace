@@ -8,6 +8,7 @@ pub mod embed;
 pub mod embed_hash;
 pub mod error;
 pub mod hash;
+pub mod mcp_summary;
 pub mod policy;
 pub mod procedure;
 pub mod s3;

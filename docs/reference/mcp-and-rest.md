@@ -28,6 +28,7 @@
 - 服务端使用 `rmcp` 的 `StreamableHttpService` 配合 `NeverSessionManager`（**无状态**）：不签发 `Mcp-Session-Id` 响应头，后续请求无需携带会话头。
 - 请求头要求：`Content-Type: application/json`、`Accept: application/json, text/event-stream`、`Authorization: Bearer <token>`。
 - 实测 `protocolVersion: "2025-11-25"` 与 `"2025-06-18"` 的 `initialize` 均返回 HTTP `200` 且 `Content-Type: application/json`，`result.serverInfo.name = "memtrace"`；随后可直接发 `tools/list`、`tools/call`（返回 `result.content` 文本与 `result.structuredContent` 结构化结果）。
+- **两种返回载体的兼容约定**：`result.structuredContent` 是符合 `outputSchema` 的完整结构化 JSON；`result.content` 的 TextContent 自包含可读正文（`recall`/`context` 直接给出每条记忆正文/上下文包正文）或有界完整 JSON（其余工具，超字符上限时按字符安全截断并附缩小查询范围提示），由 `memtrace_core::mcp_summary` 在 Server 与个人版间共用。因此只把 `content` 文本块交给模型的云端 MCP 连接器（如千问 APP 自定义 MCP）也能读到完整正文；不要指望这类客户端读取 `structuredContent`。业务失败返回 `isError: true` 与错误文本 `content`，不携带 `structuredContent`。
 - 挂载 URL `/mcp/mounts/{mprof_id}` 与主 `/mcp` 协议形态完全一致，自动带上挂载的空间/分支、模式与 scope 收窄。
 
 ## MCP 12 个工具一览
@@ -36,8 +37,8 @@
 
 | 工具名 | 作用（与 Server `tools/list` 描述对齐） | 必填参数（Schema `required`）与关键枚举 | 权限提示 |
 |---|---|---|---|
-| `memtrace_context` | 获取带预算、来源与因果快照的上下文包 ContextPack，适合对话轮次前调用 | 必填 `query`、`token_budget`；可选 `space_ids`、`mount_id`/`mount_profile_id`、`memory_types`、`channels`、`as_of`、`persona_transfer`、`tool_manifest` 等 | 读权限 |
-| `memtrace_recall` | 混合检索情景/语义/程序性记忆，支持 `as_of` 双时态、分支、挂载句柄与过滤召回 | 必填 `query`；可选 `space_ids`、`memory_types`、`channels`（`bm25`/`dense`/`time`/`graph` 非空子集）、`predicates`、`subject_entity_ids`、`top_k`、`include_disputed`、`as_of`、`explain` 等 | 读权限 |
+| `memtrace_context` | 获取带预算、来源与因果快照的上下文包 ContextPack（记忆正文直接在 content 文本块与 text 字段返回），适合对话轮次前调用 | 必填 `query`、`token_budget`；可选 `space_ids`、`mount_id`/`mount_profile_id`、`memory_types`、`channels`、`as_of`、`persona_transfer`、`tool_manifest` 等 | 读权限 |
+| `memtrace_recall` | 混合检索情景/语义/程序性记忆（每条结果的正文在 content 文本块与 text 字段直接返回，无需再调 inspect 取正文），支持 as_of 双时态、分支、挂载句柄与过滤召回 | 必填 `query`；可选 `space_ids`、`memory_types`、`channels`（`bm25`/`dense`/`time`/`graph` 非空子集）、`predicates`、`subject_entity_ids`、`top_k`、`include_disputed`、`as_of`、`explain` 等 | 读权限 |
 | `memtrace_remember` | 写入情景（episode）、语义（fact）或规则候选（rule）记忆，支持幂等键、作用域与有效期 | 必填 `kind`（`episode`/`fact`/`rule`）、`content`；`sync` 枚举 `raw`/`indexed`/`extracted`（仅 `extracted` 走内联同步抽取，其余同步提交后异步抽取）；`kind=fact` 需 `fact` 对象 | 写权限 |
 | `memtrace_correct` | 修正、使失效、排期生效或安全擦除既有记忆，支持因果前置版本与冲突检测 | 必填 `target_kind`（`assertion`/`procedure`/`episode`/`conflict`/`source`）、`mode`（`invalidate`/`supersede`/`correct`/`erase`/`restore`）、`reason`；可选 `item_id`、`replacement`、`expected_revision_id`、`idempotency_key` 等 | 写权限（擦除另需 `memory:erase`） |
 | `memtrace_feedback` | 记录程序性技能/规则在具体任务运行（`task_run_id`）上的反馈，驱动固化生命周期 | 必填 `verdict`（`helpful`/`harmful`/`outdated`/`wrong`/`neutral`）、`task_run_id`；可选技能/版本关联字段见 `feedbackInput` | 写权限 |
@@ -46,7 +47,7 @@
 | `memtrace_branch` | 创建分支、查看分支差异、三方合并、rebase 或补偿回滚（revert），支持 dry_run | 必填 `action`（`fork`/`tag`/`diff`/`merge`/`revert`/`rebase`）、`space_id`；其余字段见 `branchInput` | 写/管理权限按动作校验 |
 | `memtrace_consolidate` | 触发记忆固化：从情景/反馈提炼语义与程序性候选、画像页与技能巩固提案 | 必填 `target`（`space`/`branch`/`session`/`time_window`）、`mode`（`propose`/`commit`/`dry_run`）；`target=space` 时需传 `space_id`（代码强校验），可选 `kinds`、`min_root_verified` | `memory:write` |
 | `memtrace_conflict` | 查询、审批或解决冲突集与提案（scope/authority/confidence 分级冲突消解） | 必填 `action`（`list`/`get`/`resolve`/`approve`/`reject`）；可选 `conflict_id`、`proposal_id`、`space_id`、`resolution`（`accept_a`/`accept_b`/`keep_scoped_both`/`accept_edit`/`defer`）、`chosen_revision_id`、`edited_content` 等 | `approve`/`reject` 需 `memory:policy` |
-| `memtrace_inspect` | 查看来源证据、召回原因、修订历史、有效权限、任务状态与回滚影响 | 必填 `kind`（`provenance`/`why_recalled`/`history`/`effective_access`/`job`/`revisions`/`rollback_impact`）、`space_id`；其余过滤参数见 `inspectInput` | 读权限 |
+| `memtrace_inspect` | 溯源与审计查询（非浏览正文工具；读正文请用 memtrace_recall/context），返回 `kind` 与 `records` JSON | 必填 `kind`（`provenance`/`why_recalled`/`history`/`effective_access`/`job`/`revisions`/`rollback_impact`）、`space_id`；其余过滤参数见 `inspectInput` | 读权限 |
 | `memtrace_transfer` | `.mtrace` 导出与两阶段导入（ImportPlan、签名信任门、原子发布、向量复用/重嵌） | 必填 `action`（`export_plan`/`export`/`import_plan`/`import`）；`package_kind`（`snapshot`/`incremental`/`filtered_subset`/`redacted_skill_pack`/`dr_clone`）、`conflict_policy`（6 种策略见下文 Schema）；非 dry-run 执行导入需 `import_plan_id` + `plan_hash` | 导出需 `memory:export`，导入需写权限 |
 
 ## CLI 子命令参考

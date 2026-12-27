@@ -1,7 +1,7 @@
 # MemTrace Personal（个人版）文档索引
 
 - 定位：面向个人电脑本地运行的轻量记忆产品（SQLite + FTS5 + 向量检索，无需 PostgreSQL 或 Kubernetes），与 PG Server 共享纯记忆内核与 `.mtrace` 契约；提供单二进制 CLI/HTTP/MCP 与 Tauri 2 桌面薄壳。
-- 当前状态：**MP0–MP4 代码与计划全部完成并已提交推送至 GitHub**（个人子工作区测试 42 通过 / 0 失败、1 项性能门禁默认忽略，L4 PG↔Personal 金标互拍在开启互拍门控后 B-1..B-8、C-1/C-2 全部通过）。
+- 当前状态：**MP0–MP4 代码与计划全部完成并已提交推送至 GitHub**（个人子工作区测试 46 通过 / 0 失败、1 项性能门禁默认忽略，L4 PG↔Personal 金标互拍在开启互拍门控后 B-1..B-8、C-1/C-2 全部通过）。`v0.1.2` 起 Server 与个人版 MCP 的 `content` 文本块统一由 `memtrace_core::mcp_summary` 渲染为自包含正文/有界完整 JSON（兼容只读 `content` 的千问 APP 等云端客户端）；挂云端 MCP 客户端的方法与排障见 [operations-and-recovery.md §8](./operations-and-recovery.md#8-挂到云端-mcp-客户端常见问题)。
 - 外部未验证项（如实保留）：Windows/macOS 安装包在 GitHub runner 上的实际构建产物签名/Apple 公证未配置；跨平台安装包的分发验签以对应 Release 说明为准。
 
 | 主题 | 文档 |

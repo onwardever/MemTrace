@@ -138,6 +138,36 @@ async fn stdio_roundtrip(protocol_version: &str) {
     assert_eq!(cx["result"]["isError"], false, "stdio context ok: {cx}");
     assert!(cx["result"]["structuredContent"]["pack_id"].is_string());
 
+    // Content-only client regression (e.g. Qianwen APP cloud MCP): ignores structuredContent, reads only content[].text.
+    let content_only_text = |v: &Value| -> String {
+        v["result"]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let rd_txt = content_only_text(&rd);
+    assert!(rd_txt.contains("STDIO_PERSONAL_OK"), "content-only recall must expose memory body: {rd_txt}");
+    let cx_txt = content_only_text(&cx);
+    assert!(cx_txt.contains("STDIO_PERSONAL_OK"), "content-only context must expose pack body: {cx_txt}");
+
+    let long_body = format!("{}LONGTAILWIRE8831", "补充背景过程说明文字用于拉长正文长度验证不截断。".repeat(20));
+    let wr_long = s.request("tools/call", json!({
+        "name": "memtrace_remember", "arguments": {"kind": "episode", "content": long_body}
+    })).await;
+    assert_eq!(wr_long["result"]["isError"], false, "long remember ok: {wr_long}");
+    let rd_long = s.request("tools/call", json!({"name": "memtrace_recall", "arguments": {"query": "LONGTAILWIRE8831", "top_k": 5}})).await;
+    let rd_long_txt = content_only_text(&rd_long);
+    assert!(rd_long_txt.contains("LONGTAILWIRE8831") && rd_long_txt.contains("补充背景过程说明文字"), "content text keeps tail marker beyond 160 chars: {rd_long_txt}");
+
+    let ins = s.request("tools/call", json!({
+        "name": "memtrace_inspect", "arguments": {"kind": "effective_access", "space_id": sid}
+    })).await;
+    let ins_txt = content_only_text(&ins);
+    assert!(ins_txt.contains("principal_id") && ins_txt != "memtrace_inspect ok", "inspect content text carries records JSON: {ins_txt}");
+
     // Resource read happy path.
     let ep_uri = format!("memtrace://spaces/{sid}/episodes/{ep_id}");
     let rr = s.request("resources/read", json!({"uri": ep_uri})).await;
@@ -295,6 +325,35 @@ async fn rmcp_client_http_mcp_auth_and_full_tools() {
     )).await.expect("rmcp call recall");
     let sc = rec_res.structured_content.clone().unwrap_or(Value::Null);
     assert!(serde_json::to_string(&sc).unwrap().contains("手冲咖啡"), "rmcp recall returned coffee preference: {sc}");
+
+    // Raw HTTP JSON-RPC calls like cloud MCP connectors (Qianwen APP): assert content[] text alone carries bodies.
+    let raw_call = |id: i64, name: &'static str, args: Value| {
+        let c = http_client.clone();
+        let url = format!("{base}/mcp");
+        let tok = token.clone();
+        async move {
+            let resp = c.post(url)
+                .header("Authorization", format!("Bearer {tok}"))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json, text/event-stream")
+                .json(&json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":name,"arguments":args}}))
+                .send().await.unwrap();
+            assert_eq!(resp.status(), 200, "raw HTTP tools/call status");
+            resp.json::<Value>().await.unwrap()
+        }
+    };
+    let text_of = |v: &Value| -> String {
+        v["result"]["content"].as_array().into_iter().flatten()
+            .filter_map(|b| b.get("text").and_then(Value::as_str)).collect::<Vec<_>>().join("\n")
+    };
+    let h_rec = raw_call(201, "memtrace_recall", json!({"query": "手冲咖啡", "top_k": 5})).await;
+    assert!(text_of(&h_rec).contains("手冲咖啡"), "HTTP recall content[] text must include coffee text: {h_rec}");
+    let h_ctx = raw_call(202, "memtrace_context", json!({"query": "手冲咖啡", "token_budget": 800})).await;
+    assert!(text_of(&h_ctx).contains("手冲咖啡"), "HTTP context content[] text must include context pack body: {h_ctx}");
+    let h_ins = raw_call(203, "memtrace_inspect", json!({
+        "kind": "revisions", "space_id": engine.default_space_id().to_string(), "limit": 5
+    })).await;
+    assert!(text_of(&h_ins).contains("手冲咖啡"), "HTTP inspect content[] text must include revision object_value: {h_ins}");
 
     // Also custom protocol version header works for newer version.
     let init_resp = http_client.post(format!("{base}/mcp"))

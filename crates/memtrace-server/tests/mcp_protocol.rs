@@ -598,6 +598,12 @@ async fn mcp_wire_content_text_exposes_full_context_recall_and_banner() {
     let rec_txt = rec_v["result"]["content"][0]["text"].as_str().unwrap_or("");
     assert!(rec_txt.contains(tail_marker) && rec_txt.contains("经历来源") && rec_txt.contains("非当前智能体亲历"), "recall content text carries full text and provenance banner: {rec_txt}");
 
+    let (_, _, insp_v) = raw_rpc(&client, &url, Some(&b_tok), json!({
+        "jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"memtrace_inspect","arguments":{"kind":"effective_access","space_id": sid.to_string()}}
+    }), "2025-11-25").await;
+    let insp_txt = insp_v["result"]["content"][0]["text"].as_str().unwrap_or("");
+    assert!(insp_txt.contains("principal_id") && insp_txt != "memtrace_inspect ok", "inspect content text exposes records to content-only clients: {insp_txt}");
+
     let proxy_bin = env!("CARGO_BIN_EXE_memtrace");
     let mut child = Command::new(proxy_bin)
         .args(["mcp", "--stdio", "--proxy", &url, "--bearer", &b_tok])

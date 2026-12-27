@@ -284,3 +284,22 @@ memtrace-personal --data-dir "<库目录>" reembed --base-url http://127.0.0.1:1
 ### 7.4 擦除（Erase）的实际效果
 - 对本库情景执行 `erase` 后，数据库触发器保证正文 `content_json` 与 `content_sha256` 被强制清空为 NULL、FTS 索引文档被移除、向量被清理，只留下不可二次擦除的墓碑元数据；此后本库导出 `.mtrace` 或 Markdown 也只导出墓碑。
 - 但已经在你之前复制出去的外部文件、已导入到其他电脑/Server 的副本、或已经注入到历史 AI 对话上下文中的内容，不受本库触发器控制，需要到对应位置另行清理。
+
+---
+
+## 8. 挂到云端 MCP 客户端常见问题
+
+### 8.1 接入地址、鉴权与协议参数
+- 千问 APP 这类运行在云端的 APP **不能使用 stdio 挂载你电脑上的进程**（stdio 只适合本机 Claude Code / Cursor 等桌面宿主），必须通过 **Streamable HTTP** 连到个人版的 `/mcp` 接口：
+  - URL：`http://<可达地址>:<端口>/mcp`（若千问在公网云端而库在你本机，需要你用 HTTPS 内网穿透/公网隧道把本机回环端口安全暴露出去；隧道地址请只给自己使用）；
+  - 请求头：`Authorization: Bearer <server_token>`（令牌在数据目录的 `server_token` 文件里，勿外泄）、`Content-Type: application/json`、`Accept: application/json, text/event-stream`；
+  - 协议类型选 **Streamable HTTP**（个人版 `/mcp` 为无状态服务，不签发 `Mcp-Session-Id`，POST 直接返回 `application/json`，与 Bearer 鉴权配套使用时不要求浏览器 Origin/Cookie）。
+- 若隧道把个人版完整端口暴露到了公网，任何拿到 `server_token` 的人都能通过 `/mcp` 读写你的库；不用时关闭隧道。
+
+### 8.2 症状：连接正常、返回命中条数（1~2 条）/token 用量摘要/`ok`，但模型看不到正文
+- **原因**：`v0.1.0` 和 `v0.1.1` 个人版 MCP 在生成 `CallToolResult` 时把 `content` 文本块覆盖成了短摘要（`memtrace_recall returned N results`、`pack_id=... used_tokens=...`、`memtrace_inspect ok`），正文只放在 `structuredContent`；而千问 APP 的 MCP 连接器只把 `content` 文本块喂给模型、忽略 `structuredContent`。
+- **解决**：升级到 **`v0.1.2` 或更高版本**并重启个人版 `serve` 或桌面程序（升级前正常关闭旧程序完成 WAL checkpoint，库数据不受影响）。`v0.1.2` 起 12 个工具的 `content` 文本块全部自包含可读正文/有界 JSON（与 Server 共用同一渲染模块），同时仍保留完整 `structuredContent`。升级后在千问 APP 中**新开一个对话**重新提问（避免旧对话里残留“检索不到正文”的上下文干扰模型判断）。
+
+### 8.3 模型该用哪个工具查正文
+- 查记忆正文：用 `memtrace_context`（建议 `token_budget: 2000`）或 `memtrace_recall`（必填 `query`，关键词尽量用记忆原话里的具体词、人名、物品名，而不是“个人信息”这类宽泛上位词）；`v0.1.2` 起两者的 `content` 文本块已直接含每条正文。
+- `memtrace_inspect` 是**溯源与审计接口**，不是“列出库里内容”接口：必填 `kind` 与 `space_id`（UUID，个人版默认空间 ID 在 `initialize` 返回的 `instructions` 里给出），其中 `history` 返回提交记录、`why_recalled` 返回召回轨迹，均不含完整情景正文。

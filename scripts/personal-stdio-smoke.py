@@ -198,6 +198,15 @@ def main() -> int:
         })
         assert not ctx.get("result", {}).get("isError"), f"context failed: {ctx}"
 
+        # Content-only MCP clients (e.g. cloud connectors like Qianwen APP) ignore structuredContent:
+        # verify the human/model-readable content[] text blocks alone carry the recalled body and context body.
+        def content_text(resp: dict) -> str:
+            blocks = resp.get("result", {}).get("content") or []
+            return "\n".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+
+        assert marker in content_text(rec), f"recall content[] text missing memory marker (content-only clients would see no body): {content_text(rec)}"
+        assert marker in content_text(ctx), f"context content[] text missing memory marker: {content_text(ctx)[:400]}"
+
         # Measure simple recall round-trip over stdio for smoke-level reporting.
         samples: list[float] = []
         for _ in range(15):

@@ -275,8 +275,12 @@ def main():
     print("Batch B channels schema, Chinese benchmark dataset, scripts AST and pool/procedural index checks OK")
 
     mcp_h = pathlib.Path("crates/memtrace-server/src/mcp_handler.rs").read_text(encoding="utf-8")
-    assert "fn take_chars(" in mcp_h and "&raw[..4096]" not in mcp_h, "mcp_handler summarize_output must use UTF-8 safe char truncation and carry full context text"
-    assert "val[\"text\"].as_str()" in mcp_h, "memtrace_context MCP content text must include rendered grounding body"
+    mcp_p = pathlib.Path("crates/memtrace-personal/src/mcp.rs").read_text(encoding="utf-8")
+    assert mcp_h.count("memtrace_core::mcp_summary::summarize_tool_output(") >= 2 and "fn summarize_output(" not in mcp_h, "both Server MCP call paths must render content text via shared mcp_summary::summarize_tool_output"
+    assert "memtrace_core::mcp_summary::summarize_tool_output(" in mcp_p and "fn summarize_output(" not in mcp_p, "Personal MCP content text must use shared mcp_summary::summarize_tool_output (no divergent summary-only stub)"
+    mcp_summary_rs = pathlib.Path("crates/memtrace-core/src/mcp_summary.rs").read_text(encoding="utf-8").split("#[cfg(test)]")[0]
+    assert "fn take_chars(" in mcp_summary_rs and ".chars().take(" in mcp_summary_rs and "&raw[..4096]" not in mcp_summary_rs, "mcp_summary must use UTF-8 safe char truncation"
+    assert 'val["text"].as_str()' in mcp_summary_rs and '"memtrace_inspect" =>' in mcp_summary_rs and 'format!("{tool} ok")' not in mcp_summary_rs, "memtrace_context/recall/inspect MCP content text must include actual bodies/records, never bare ok"
     mount_rs = pathlib.Path("crates/memtrace-store/src/mount.rs").read_text(encoding="utf-8")
     assert 'sp_entry["commit_id"]' in mount_rs, "snapshot MountProfile must persist pinned commit_id in spec.spaces"
     recall_rs = pathlib.Path("crates/memtrace-store/src/recall.rs").read_text(encoding="utf-8")
