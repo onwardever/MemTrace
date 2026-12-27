@@ -306,6 +306,7 @@ def main():
     assert "tag_name: ${{ inputs.release_tag || github.ref_name }}" in pr_rel, "action-gh-release must specify tag_name for manual workflow_dispatch publishing"
     rel_bundle_py = pathlib.Path("scripts/personal-release-bundle.py").read_text(encoding="utf-8")
     assert '"/tools/" in norm' in rel_bundle_py and 'low.startswith("linuxdeploy")' in rel_bundle_py, "release bundle pack must exclude Tauri linuxdeploy/AppRun tool binaries under bundle tools dir"
+    assert "dest_name = f" in rel_bundle_py and "'.tar.gz'" in rel_bundle_py.split("dest_name = f")[1].splitlines()[0], "portable Linux/macOS release binaries must be packaged as .tar.gz to preserve executable bit"
     print("cargo-deny/parquet security pins, Patroni native env, online HNSW guards, script AST and CI YAML checks OK")
 
     assert pathlib.Path("Dockerfile").exists()

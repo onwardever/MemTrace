@@ -115,15 +115,25 @@ def main() -> int:
         out_dir.mkdir(parents=True, exist_ok=True)
 
         smoke_target = src_bin
-        dest_name = f"memtrace-personal-{ver}-{args.plat}-{args.arch}{'.exe' if args.plat == 'windows' else ''}"
+        dest_name = f"memtrace-personal-{ver}-{args.plat}-{args.arch}{'.exe' if args.plat == 'windows' else '.tar.gz'}"
         if not args.no_cli:
-            ext = ".exe" if args.plat == "windows" else ""
-            dest_name = f"memtrace-personal-{ver}-{args.plat}-{args.arch}{ext}"
-            dest = out_dir / dest_name
-            shutil.copy2(src_bin, dest)
-            if args.plat != "windows":
-                dest.chmod(0o755)
-            smoke_target = dest
+            if args.plat == "windows":
+                dest_name = f"memtrace-personal-{ver}-{args.plat}-{args.arch}.exe"
+                dest = out_dir / dest_name
+                shutil.copy2(src_bin, dest)
+            else:
+                import tarfile
+                dest_name = f"memtrace-personal-{ver}-{args.plat}-{args.arch}.tar.gz"
+                dest = out_dir / dest_name
+                with tarfile.open(dest, "w:gz") as tf:
+                    info = tarfile.TarInfo("memtrace-personal")
+                    info.size = src_bin.stat().st_size
+                    info.mode = 0o755
+                    info.mtime = 0
+                    with src_bin.open("rb") as fh:
+                        tf.addfile(info, fh)
+                src_bin.chmod(0o755)
+            smoke_target = src_bin
 
         if args.bundle_dir:
             bdir = Path(args.bundle_dir)
@@ -141,6 +151,8 @@ def main() -> int:
                         continue
                     target_name = canonical_bundle_name(cand.name, ver, args.plat, args.arch)
                     if not args.no_cli and target_name == dest_name:
+                        continue
+                    if not args.no_cli and args.plat != "windows" and target_name.endswith((".exe",)) and target_name == f"memtrace-personal-{ver}-{args.plat}-{args.arch}.exe":
                         continue
                     if target_name in seen_bundle_names:
                         prev = seen_bundle_names[target_name]

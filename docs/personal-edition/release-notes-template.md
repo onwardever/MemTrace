@@ -18,10 +18,10 @@
 | --- | --- | --- | --- |
 | Windows x64 | 单文件便携二进制 | `memtrace-personal-<ver>-windows-x64.exe` | 内嵌 Web 管理界面 + MCP stdio/HTTP，免安装（命令行 `serve`） |
 | Windows x64 | Tauri NSIS 桌面安装包 | `memtrace-personal-desktop-<ver>-windows-x64-setup.exe` | 桌面窗口形态，关闭窗口自动 checkpoint 退出 |
-| macOS arm64（Apple Silicon） | 单文件便携二进制 | `memtrace-personal-<ver>-macos-arm64` | 终端执行 `chmod +x` 后运行 `serve` |
+| macOS arm64（Apple Silicon） | 便携二进制压缩包 | `memtrace-personal-<ver>-macos-arm64.tar.gz` | `tar -xzf` 解压出 `memtrace-personal`（已保留 0755 可执行权限），运行 `./memtrace-personal serve` |
 | macOS arm64（Apple Silicon） | 桌面 DMG 镜像 | `memtrace-personal-desktop-<ver>-macos-arm64.dmg` | 打开 DMG 后把 `MemTrace Personal.app` 拖入 Applications |
-| macOS x86_64（Intel） | 单文件便携二进制 | `memtrace-personal-<ver>-macos-x64` | 适用于 Intel Mac（当前发布 CI 桌面 `.dmg` 仅构建 Apple Silicon 档；Intel Mac 可用便携二进制跑 `serve`） |
-| Linux x86_64 | 单文件便携二进制 | `memtrace-personal-<ver>-linux-x64` | 免 Docker，内置捆绑 SQLite（自带 SQLite 库，不依赖系统 sqlite3 版本） |
+| macOS x86_64（Intel） | 便携二进制压缩包 | `memtrace-personal-<ver>-macos-x64.tar.gz` | 适用于 Intel Mac（当前发布 CI 桌面 `.dmg` 仅构建 Apple Silicon 档；解压后 `tar -xzf` 即可运行） |
+| Linux x86_64 | 便携二进制压缩包 | `memtrace-personal-<ver>-linux-x64.tar.gz` | 免 Docker，内置捆绑 SQLite；`tar -xzf` 解压后直接运行 `./memtrace-personal serve` |
 | Linux x86_64 | Tauri 桌面安装包 | `memtrace-personal-desktop-<ver>-linux-x64.deb` / `memtrace-personal-desktop-<ver>-linux-x64.AppImage` | Debian/Ubuntu `.deb` 或通用 `.AppImage`（需系统有 WebKitGTK 4.1 运行库） |
 
 上表命名与 CI 收集脚本 `scripts/personal-release-bundle.py` 的输出完全一致（全部是无空格 ASCII 文件名；GitHub Release 上传不会改写文件名，因此下载后可直接用 `sha256sum -c SHA256SUMS.txt` 逐文件核对）。发布 CI 在汇总阶段只收集 `memtrace-personal*` 文件，GUI 冒烟截图等测试附件单独作为 GitHub Actions workflow artifact 提供下载，不混入 Release。每个 Release 附件都附带统一的 **`SHA256SUMS.txt`**（格式 `<SHA-256>  <文件名>`）。**运行任何下载产物前，建议先核对哈希与官方 Release 页面列出的值一致**：
@@ -57,7 +57,7 @@
      ```bash
      xattr -dr com.apple.quarantine "/Applications/MemTrace Personal.app"
      ```
-- **Linux**：便携二进制首次运行需 `chmod +x memtrace-personal-<ver>-linux-x64`。
+- **Linux / macOS 便携 `.tar.gz` 包**：`tar -xzf memtrace-personal-<ver>-<plat>-<arch>.tar.gz` 解压出 `memtrace-personal`（归档内已保存 `0755` 权限），直接 `./memtrace-personal serve` 即可运行。
 
 ### 4. 快速开始（单文件便携版）
 
