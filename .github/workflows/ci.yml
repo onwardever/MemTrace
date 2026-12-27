@@ -124,8 +124,9 @@ jobs:
           curl -fsS http://127.0.0.1:18766/healthz
           export MEMTRACE_TEST_URL=http://127.0.0.1:18766
           export MEMTRACE_TEST_TOKEN=sdk-owner-token-abcdef1234567890
+          export PYTHONPATH=sdk/python
           python3 -m unittest discover -s sdk/python/tests -v
-          node --test sdk/typescript/test/memtrace.test.mjs
+          node --test sdk/typescript/test/memtrace.test.mjs sdk/typescript/test/retry.test.mjs
 
       - name: TypeScript strict declaration check
         run: npx -y -p typescript@5.9.3 tsc --noEmit --strict --target es2022 --module nodenext --moduleResolution nodenext sdk/typescript/memtrace.d.ts sdk/typescript/memtrace.d.mts

@@ -296,6 +296,7 @@ def main():
     assert "minio/minio:" not in ci_yml_s3 and "minio/minio:" not in pitr_py_s3, "CI/scripts must not rely on login-gated minio/minio public pulls"
     assert "ghcr.io/rustfs/rustfs:1.1.0" in ci_yml_s3 and "ghcr.io/rustfs/rustfs:1.1.0" in pitr_py_s3, "S3 test store must pin RustFS 1.1.0 on public GHCR"
     assert "python3 scripts/validate_docs.py" in ci_yml_s3, "CI must run docs link/README gate"
+    assert "PYTHONPATH=sdk/python" in ci_yml_s3, "CI host python SDK tests must export PYTHONPATH=sdk/python (or pip install -e)"
     for wf in (".github/workflows/ci.yml", ".github/workflows/ha-pitr.yml", ".github/workflows/personal-release.yml"):
         wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
         assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"
