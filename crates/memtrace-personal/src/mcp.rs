@@ -28,7 +28,7 @@ fn tool_meta(name: &str) -> (&'static str, bool, bool, bool) {
         "memtrace_remember" => ("写入情景(episode)、语义(fact)或规则候选(rule)记忆，支持幂等键、作用域与有效期。", false, false, true),
         "memtrace_correct" => ("修正、使失效、排期生效或安全擦除既有记忆，支持因果前置版本与冲突检测。", false, true, false),
         "memtrace_feedback" => ("记录程序性技能/规则在具体任务运行(task_run_id)上的反馈，驱动固化生命周期。", false, false, false),
-        "memtrace_procedure" => ("查询、提案、晋升或停用程序性记忆/技能；活跃技能需 memory:policy 审批与工具绑定。", false, false, false),
+        "memtrace_procedure" => ("查询程序性技能/规则候选（match/get）、检查工具绑定（check_binding）或上报任务运行（report_run）；晋升/激活经提案由 memtrace_conflict 审批（memory:policy）。", false, false, false),
         "memtrace_mount" => ("创建/列出/撤销跨智能体记忆挂载（个人版轻量挂载档案与 MCP 配置生成）。", false, false, false),
         "memtrace_branch" => ("创建分支、查看分支差异、合并、rebase 或补偿回滚(revert)，支持 dry_run（个人轻量子集）。", false, false, false),
         "memtrace_consolidate" => ("触发记忆固化：从情景/反馈提炼候选与去重整理建议（propose 模式只产建议不改主分支）。", false, false, false),

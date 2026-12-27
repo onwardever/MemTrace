@@ -37,7 +37,11 @@ jobs:
             -e POSTGRES_PASSWORD=postgres memtrace/pg:18 \
             -c shared_preload_libraries=pg_textsearch,pg_stat_statements -c max_connections=300
           docker run -d --name memtrace-zot --network mt-ci ghcr.io/project-zot/zot:v2.1.23 serve /etc/zot/config.json
-          docker run -d --name memtrace-minio --network mt-ci -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin123 minio/minio:latest server /data
+          # MinIO CE registries now require auth for anonymous pulls; use RustFS S3-compatible store on GHCR (port 9000, SigV4 compatible).
+          docker run -d --name memtrace-minio --network mt-ci -p 127.0.0.1:19000:9000 \
+            -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin123 \
+            -e MINIO_ROOT_USER=minioadmin -e MINIO_ROOT_PASSWORD=minioadmin123 \
+            ghcr.io/rustfs/rustfs:1.1.0
           for i in $(seq 1 60); do
             if docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1 \
               && docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then
@@ -47,13 +51,14 @@ jobs:
           done
           docker exec memtrace-pg17 pg_isready -U postgres -h 127.0.0.1
           docker exec memtrace-pg18 pg_isready -U postgres -h 127.0.0.1
+          s3_ok=''
           for i in $(seq 1 60); do
-            if docker exec memtrace-minio curl -fsS http://127.0.0.1:9000/minio/health/live >/dev/null 2>&1; then
-              break
-            fi
+            s3_code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:19000/ || true)
+            if [ "$s3_code" != "000" ] && [ -n "$s3_code" ]; then s3_ok=1; break; fi
             sleep 2
           done
-          docker exec memtrace-minio curl -fsS http://127.0.0.1:9000/minio/health/live
+          if [ "$s3_ok" != "1" ]; then echo "S3 test object store endpoint on 19000 not ready" >&2; exit 1; fi
+          echo "S3 test object store HTTP endpoint ready (HTTP $s3_code)"
 
       - name: Build Rust build container
         run: docker build -f deploy/docker/Dockerfile.rust-dev -t memtrace/rust-dev:ci .
@@ -123,6 +128,7 @@ jobs:
           set -euo pipefail
           python3 -c "import yaml" 2>/dev/null || python3 -m pip install --user pyyaml
           python3 scripts/validate-deployments.py
+          python3 scripts/validate_docs.py
 
   security-audit:
     runs-on: ubuntu-latest

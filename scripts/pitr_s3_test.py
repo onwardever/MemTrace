@@ -94,6 +94,7 @@ def read_log_tail(container, path, n=60):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--minio-secret", default="PitrMinioSecret_9f8e7d6c5b4a")
+    ap.add_argument("--s3-image", default="ghcr.io/rustfs/rustfs:1.1.0", help="S3-compatible object store image (default RustFS 1.1.0 on public GHCR; MinIO registries require login)")
     ap.add_argument("--report", default="benchmarks/pitr-s3-local.json")
     ap.add_argument("--target-volume", default="memtrace-target-cache")
     ap.add_argument("--client-image", default="memtrace/server:0.1.0")
@@ -125,11 +126,14 @@ def main():
             subprocess.run(["docker", "rm", "-f", "-v", c], capture_output=True, timeout=30)
         subprocess.run(["docker", "network", "rm", NETWORK], capture_output=True, timeout=30)
         run(["docker", "network", "create", NETWORK], timeout=30)
+        is_minio_img = "minio" in args.s3_image and "rustfs" not in args.s3_image
+        cmd_args = ["server", "/data"] if is_minio_img else []
         run([
             "docker", "run", "-d", "--name", MINIO_CONTAINER, "--network", NETWORK, "--network-alias", "minio",
             "-e", "MINIO_ROOT_USER=minioadmin", "-e", f"MINIO_ROOT_PASSWORD={args.minio_secret}",
+            "-e", "RUSTFS_ACCESS_KEY=minioadmin", "-e", f"RUSTFS_SECRET_KEY={args.minio_secret}",
             "-e", "MINIO_BROWSER=off",
-            "minio/minio:latest", "server", "/data",
+            args.s3_image, *cmd_args,
         ], timeout=60)
         start_idle_container(SRC_CONTAINER, "memtrace/pg-cnpg:18", env=env_pg)
         start_idle_container(DST_CONTAINER, "memtrace/pg-cnpg:18", env=env_pg)

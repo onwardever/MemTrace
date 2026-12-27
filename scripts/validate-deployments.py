@@ -253,6 +253,7 @@ def main():
         "scripts/bench-personal.py",
         "scripts/setup_compose_transfer_trust.py",
         "scripts/cnpg_kind_failover_test.py",
+        "scripts/validate_docs.py",
     ):
         ast.parse(pathlib.Path(py).read_text(encoding="utf-8"), filename=py)
 
@@ -290,6 +291,11 @@ def main():
     authn_rs = pathlib.Path("crates/memtrace-server/src/authn.rs").read_text(encoding="utf-8")
     assert "force_refresh: bool" in authn_rs and "find_jwk_decoding_key" in authn_rs, "JWKS must force-refresh once on unknown kid with timeout client"
     print("Batch C host MCP content grounding, snapshot pin, manifest profile normalization and JWKS rotation checks OK")
+    ci_yml_s3 = pathlib.Path(".github/workflows/ci.yml").read_text(encoding="utf-8")
+    pitr_py_s3 = pathlib.Path("scripts/pitr_s3_test.py").read_text(encoding="utf-8")
+    assert "minio/minio:" not in ci_yml_s3 and "minio/minio:" not in pitr_py_s3, "CI/scripts must not rely on login-gated minio/minio public pulls"
+    assert "ghcr.io/rustfs/rustfs:1.1.0" in ci_yml_s3 and "ghcr.io/rustfs/rustfs:1.1.0" in pitr_py_s3, "S3 test store must pin RustFS 1.1.0 on public GHCR"
+    assert "python3 scripts/validate_docs.py" in ci_yml_s3, "CI must run docs link/README gate"
     for wf in (".github/workflows/ci.yml", ".github/workflows/ha-pitr.yml", ".github/workflows/personal-release.yml"):
         wf_doc = yaml.safe_load(pathlib.Path(wf).read_text(encoding="utf-8"))
         assert wf_doc.get("jobs"), f"CI workflow missing jobs: {wf}"

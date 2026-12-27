@@ -26,7 +26,8 @@
 ```bash
 # 前置镜像（本地构建一次即可）：
 #   memtrace/pg-cnpg:18（Dockerfile.cnpg，PG 18 + vector/pg_textsearch + barman-cloud）
-#   minio/minio:latest
+#   ghcr.io/rustfs/rustfs:1.1.0（默认 S3 后端：MinIO CE 公共镜像已改为需登录拉取，脚本默认改用公开 GHCR 的 RustFS S3 兼容存储；
+#   如自有 MinIO 仓库账号，可传 --s3-image <你的镜像> 覆盖）
 #   一份新构建的 target/release/memtrace（放在命名卷 release/memtrace 下，或用默认 memtrace/server:0.1.0 镜像内二进制）
 python scripts/pitr_s3_test.py
 # 报告输出到 benchmarks/pitr-s3-local.json；自定义参数见 --help
