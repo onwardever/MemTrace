@@ -111,7 +111,7 @@ async fn progressive_index_topic_blocks_cas_and_erase_via_mcp_tools() {
 }
 
 #[tokio::test]
-async fn personal_v1_to_v2_migration_preserves_data_and_creates_backup() {
+async fn personal_v1_to_current_migration_preserves_data_and_creates_backup() {
     let tmp = TempDir::new().unwrap();
     let sid;
     {
@@ -141,18 +141,23 @@ async fn personal_v1_to_v2_migration_preserves_data_and_creates_backup() {
 
     let conn = rusqlite::Connection::open(&paths.db_path).unwrap();
     let uv: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(uv, 2);
+    assert_eq!(uv, 3);
     let idx_cnt: i64 = conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='context_blocks_label_scope_idx'",
         [], |r| r.get(0),
     ).unwrap();
     assert_eq!(idx_cnt, 1);
+    let new_tables: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name IN ('entity_merges', 'memory_access_stats')",
+        [], |r| r.get(0),
+    ).unwrap();
+    assert_eq!(new_tables, 2);
     drop(conn);
 
     let snaps: Vec<_> = std::fs::read_dir(&paths.backups_dir).unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| n.starts_with("pre-migrate-v1-to-v2-"))
+        .filter(|n| n.starts_with("pre-migrate-v1-to-v3-"))
         .collect();
     assert_eq!(snaps.len(), 1, "expected one pre-migration snapshot, got {snaps:?}");
 }

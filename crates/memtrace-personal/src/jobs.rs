@@ -55,6 +55,22 @@ pub fn enqueue_embed_job(
     Ok(Some(job_id))
 }
 
+pub fn enqueue_simple_job(conn: &rusqlite::Connection, space_id: Uuid, kind: &str, dedupe_key: &str) -> LocalResult<String> {
+    let now = now_micros();
+    if let Ok(jid) = conn.query_row(
+        "SELECT job_id FROM jobs WHERE space_id=?1 AND kind=?2 AND dedupe_key=?3 AND status IN ('queued','running','retry_wait') LIMIT 1",
+        rusqlite::params![space_id.to_string(), kind, dedupe_key], |r| r.get::<_, String>(0),
+    ) {
+        return Ok(jid);
+    }
+    let jid = Uuid::now_v7().to_string();
+    conn.execute(
+        "INSERT INTO jobs(job_id, space_id, kind, status, dedupe_key, run_after, attempt, max_attempts, input_json, updated_at, created_at)          VALUES(?1,?2,?3,'queued',?4,?5,0,3,?6,?5,?5) ON CONFLICT(space_id, kind, dedupe_key) DO NOTHING",
+        rusqlite::params![jid, space_id.to_string(), kind, dedupe_key, now, serde_json::json!({"space_id": space_id.to_string()}).to_string()],
+    )?;
+    Ok(jid)
+}
+
 pub fn enqueue_reembed_all(conn: &rusqlite::Connection, space_id: Uuid, model_profile_id: &str) -> LocalResult<String> {
     let dedupe_key = format!("all:{model_profile_id}");
     let now = now_micros();
@@ -208,6 +224,28 @@ async fn run_one_job_step(engine: &PersonalEngine) -> LocalResult<bool> {
             }
             Err(e) => mark_job_failed(engine, &jid, attempt, max_attempts, &e).await?,
         },
+        "entity_merge_candidates" => {
+            let sid = input.get("space_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).unwrap_or_else(|| engine.default_space_id());
+            let r = engine.db().write(move |conn| {
+                crate::entity_merge::propose_entity_merge_candidates_local(conn, sid, "consolidator:jobs", 200)?;
+                Ok(())
+            }).await;
+            match r {
+                Ok(()) => mark_job_succeeded(engine, &jid).await?,
+                Err(e) => mark_job_failed(engine, &jid, attempt, max_attempts, &e).await?,
+            }
+        }
+        "retention_sweep" => {
+            let sid = input.get("space_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()).unwrap_or_else(|| engine.default_space_id());
+            let r = engine.db().write(move |conn| {
+                crate::entity_merge::run_retention_sweep_local(conn, sid, "consolidator:jobs")?;
+                Ok(())
+            }).await;
+            match r {
+                Ok(()) => mark_job_succeeded(engine, &jid).await?,
+                Err(e) => mark_job_failed(engine, &jid, attempt, max_attempts, &e).await?,
+            }
+        }
         other => {
             let e = PersonalError::invalid_params(format!("unknown local job kind '{other}'"));
             mark_job_failed(engine, &jid, max_attempts, max_attempts, &e).await?;

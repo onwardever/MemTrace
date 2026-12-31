@@ -19,6 +19,7 @@ pub const MIGRATION_0005: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR")
 pub const MIGRATION_0006: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0006_non_superuser_connect_grants.sql"));
 pub const MIGRATION_0007: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0007_memory_control.sql"));
 pub const MIGRATION_0008: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0008_progressive_blocks.sql"));
+pub const MIGRATION_0009: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../migrations/0009_retention_sensitivity_access.sql"));
 
 #[derive(Clone)]
 pub struct ShardPools {
@@ -346,6 +347,7 @@ pub(crate) const ALL_MIGRATIONS: &[(&str, &str)] = &[
     ("0006_non_superuser_connect_grants", MIGRATION_0006),
     ("0007_memory_control", MIGRATION_0007),
     ("0008_progressive_blocks", MIGRATION_0008),
+    ("0009_retention_sensitivity_access", MIGRATION_0009),
 ];
 
 pub(crate) async fn run_migrations(admin_pool: &PgPool) -> SResult<Vec<String>> {

@@ -30,6 +30,9 @@ pub struct RecallParams {
     pub memory_types: Vec<String>,
     pub session_id: Option<String>,
     pub branch_id: Option<Uuid>,
+    pub include_expired: bool,
+    pub max_sensitivity_rank: Option<i32>,
+    pub access_reinforcement: bool,
 }
 
 
@@ -426,34 +429,9 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
             }
 
             if params.wants_channel("graph") {
-                let q_lower = params.query.to_lowercase();
-                let mut matched_entities: Vec<String> = Vec::new();
-                let mut estmt = conn.prepare("SELECT entity_id, canonical_name FROM entities WHERE space_id=?1")?;
-                let erows = estmt.query_map(params![sid.to_string()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-                for er in erows.flatten() {
-                    if er.1.chars().count() >= 2 && q_lower.contains(&er.1.to_lowercase()) {
-                        matched_entities.push(er.0);
-                    }
-                }
-                if !matched_entities.is_empty() || !params.subject_entity_ids.is_empty() {
-                    let mut target_ents: Vec<String> = matched_entities.clone();
-                    for s in &params.subject_entity_ids { target_ents.push(s.to_string()); }
-                    target_ents.sort();
-                    target_ents.dedup();
-                    let ph = in_placeholders(target_ents.len());
-                    let sql = format!("SELECT revision_id FROM assertion_revisions WHERE space_id=?1 AND subject_entity_id IN ({ph}) ORDER BY revision_id ASC LIMIT 1000");
-                    let mut pv: Vec<rusqlite::types::Value> = vec![sid.to_string().into()];
-                    for e in &target_ents { pv.push(e.clone().into()); }
-                    let mut stmt = conn.prepare(&sql)?;
-                    let ids: Vec<String> = stmt.query_map(rusqlite::params_from_iter(pv), |r| r.get(0))?.flatten().collect();
-                    let valid_ids = valid_fact_revision_ids(conn, *sid, branch_id, seq_cutoff, &valid_at, params.include_disputed, &ids)?;
-                    // SQL already restricted subject_entity_id to matched_entities ∪ subject_entity_ids (= mset ∪ subject_entity_ids).
-                    let mut gk = 0i64;
-                    for id in &ids {
-                        if !valid_ids.contains(id) { continue; }
-                        gk += 1;
-                        rank_map.entry(id.clone()).or_default().insert("graph".into(), gk);
-                    }
+                let ranked = graph_channel_ranked_ids(conn, *sid, &params.query, &params.subject_entity_ids, branch_id, seq_cutoff, &valid_at, params.include_disputed)?;
+                for (idx, id) in ranked.into_iter().take(100).enumerate() {
+                    rank_map.entry(id).or_default().insert("graph".into(), (idx + 1) as i64);
                 }
             }
 
@@ -478,6 +456,7 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
                 let boost = if params.predicates.contains(&f.predicate_id) { 1.25 } else { 1.0 };
                 let iv = valid_interval_json(&f.valid_from, f.valid_to.as_deref());
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "facts".into(), item_kind: "semantic".into(), id: f.revision_id, space_id: *sid,
                     text: fact_display_text(conn, *sid, &f.predicate_id, f.object_entity_id.as_deref(), f.object_value_json.as_deref(), ""), score: rrf * boost, channels: ch_clean,
                     revision_id: Some(f.revision_id), procedure_version_id: None,
@@ -542,6 +521,7 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
                     .and_then(|v| v.get("inline_text").and_then(Value::as_str).map(str::to_string))
                     .unwrap_or_default();
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "episodes".into(), item_kind: "episodic".into(), id: e.episode_id, space_id: *sid,
                     text: ep_text, score: rrf, channels: ch_clean,
                     revision_id: None, procedure_version_id: None, status: None,
@@ -562,6 +542,7 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
                 let rk = (idx + 1) as i64;
                 let score = if pinned != 0 { 2.0 } else { memtrace_core::context_pack::rrf_score_from_rank(rk, 1.0) };
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "core_blocks".into(), item_kind: "context_block".into(), id: bid, space_id: *sid,
                     text: format!("[{label}] {content}"), score, channels: [("context_block".into(), rk)].into_iter().collect(),
                     revision_id: None, procedure_version_id: None, status: None, trust_tier: None, modality: None,
@@ -583,6 +564,7 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
                 rk += 1;
                 let Ok(pvid) = Uuid::parse_str(&pvid_s) else { continue };
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "procedures".into(), item_kind: "procedural".into(), id: pvid, space_id: *sid,
                     text: format!("[{name}] {desc}"), score: memtrace_core::context_pack::rrf_score_from_rank(rk, 1.0),
                     channels: [("procedural".into(), rk)].into_iter().collect(),
@@ -594,6 +576,7 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
         }
     }
 
+    apply_personal_candidate_policy_and_reinforcement(conn, params, &mut all_candidates)?;
     all_candidates.sort_by(|a, b| {
         b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| b.confidence.unwrap_or(0.0).partial_cmp(&a.confidence.unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal))
@@ -674,10 +657,15 @@ impl RecallParams {
             .map(str::to_string)
             .collect();
 
+        let include_expired = input.get("include_expired").and_then(Value::as_bool).unwrap_or(false);
+        let max_sensitivity_rank = memtrace_core::memory_policy::max_sensitivity_rank_from_input(input).map_err(PersonalError::invalid_params)?;
+        let access_reinforcement = input.get("access_reinforcement").and_then(Value::as_bool).unwrap_or(true);
+
         Ok(Self {
             query, space_ids, channels, top_k, include_disputed, explain, predicates, subject_entity_ids,
             valid_at, known_at, reference_time, memory_types, session_id: input.get("session_id").and_then(Value::as_str).map(str::to_string),
             branch_id: input.get("branch_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
+            include_expired, max_sensitivity_rank, access_reinforcement,
         })
     }
 
@@ -701,6 +689,7 @@ pub struct RecalledItem {
     pub space_id: Uuid,
     pub text: String,
     pub score: f64,
+    pub access_multiplier: f64,
     pub channels: BTreeMap<String, i64>,
     pub revision_id: Option<Uuid>,
     pub procedure_version_id: Option<Uuid>,
@@ -956,6 +945,150 @@ fn load_episodes_for_space(conn: &Connection, space_id: Uuid, branch_id: Uuid, s
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn graph_channel_ranked_ids(
+    conn: &Connection,
+    space_id: Uuid,
+    query: &str,
+    subject_entity_ids: &[Uuid],
+    branch_id: Uuid,
+    seq_cutoff: i64,
+    valid_at_micros: &str,
+    include_disputed: bool,
+) -> LocalResult<Vec<String>> {
+    let sid_s = space_id.to_string();
+    let q_lower = query.to_lowercase();
+    let mut estmt = conn.prepare("SELECT entity_id, canonical_name, merged_into_entity_id FROM entities WHERE space_id=?1")?;
+    let erows = estmt.query_map(params![sid_s], |r| Ok((
+        r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
+    )))?;
+    let mut all_entities: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut mi_map: HashMap<String, String> = HashMap::new();
+    for r in erows.flatten() {
+        if let Some(mi) = &r.2 {
+            mi_map.insert(r.0.clone(), mi.clone());
+        }
+        all_entities.push(r);
+    }
+    let resolve_root = |start: &str| -> String {
+        let mut cur = start.to_string();
+        let mut visited = HashSet::new();
+        visited.insert(cur.clone());
+        for _ in 0..8 {
+            match mi_map.get(&cur) {
+                Some(next) if visited.insert(next.clone()) => cur = next.clone(),
+                _ => break,
+            }
+        }
+        cur
+    };
+    let mut merged_children_of: HashMap<String, Vec<String>> = HashMap::new();
+    for (eid, _, mi) in &all_entities {
+        if mi.is_some() {
+            let rt = resolve_root(eid);
+            merged_children_of.entry(rt).or_default().push(eid.clone());
+        }
+    }
+
+    let mut seeds: HashSet<String> = HashSet::new();
+    for (eid, cname, mi) in &all_entities {
+        if mi.is_none() && cname.chars().count() >= 2 && q_lower.contains(&cname.to_lowercase()) {
+            seeds.insert(eid.clone());
+        }
+    }
+    let mut astmt = conn.prepare("SELECT a.entity_id, a.normalized_alias FROM entity_aliases a WHERE a.space_id=?1")?;
+    let arows = astmt.query_map(params![sid_s], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for ar in arows.flatten() {
+        if ar.1.chars().count() >= 2 && q_lower.contains(&ar.1.to_lowercase()) {
+            seeds.insert(resolve_root(&ar.0));
+        }
+    }
+    for s in subject_entity_ids {
+        seeds.insert(resolve_root(&s.to_string()));
+    }
+    if seeds.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut frontier: Vec<String> = seeds.iter().cloned().collect();
+    for s in &seeds {
+        if let Some(ch) = merged_children_of.get(s) {
+            for c in ch {
+                frontier.push(c.clone());
+            }
+        }
+    }
+    frontier.sort();
+    frontier.dedup();
+    frontier.truncate(1000);
+    let mut visited_ents: HashSet<String> = frontier.iter().cloned().collect();
+    let mut best_rank: HashMap<String, i64> = HashMap::new();
+
+    for hop in 1..=2i64 {
+        if frontier.is_empty() {
+            break;
+        }
+        let ph = in_placeholders(frontier.len());
+        let sql = format!(
+            "SELECT revision_id, subject_entity_id, object_entity_id FROM assertion_revisions WHERE space_id=?1 AND (subject_entity_id IN ({ph}) OR object_entity_id IN ({ph})) ORDER BY revision_id ASC LIMIT 400"
+        );
+        let mut pv: Vec<rusqlite::types::Value> = vec![sid_s.clone().into()];
+        for e in &frontier { pv.push(e.clone().into()); }
+        for e in &frontier { pv.push(e.clone().into()); }
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(pv), |r| Ok((
+            r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
+        )))?;
+        let mut next_frontier: Vec<String> = Vec::new();
+        for (pos, r) in rows.flatten().enumerate() {
+            let (rid, subj, obj) = r;
+            let score = memtrace_core::memory_policy::entity_hop_rank(hop, pos as i64);
+            best_rank.entry(rid).and_modify(|cur| { if score < *cur { *cur = score; } }).or_insert(score);
+            if visited_ents.insert(subj.clone()) {
+                next_frontier.push(subj);
+            }
+            if let Some(oe) = obj {
+                if visited_ents.insert(oe.clone()) {
+                    next_frontier.push(oe);
+                }
+            }
+        }
+        next_frontier.sort();
+        next_frontier.dedup();
+        next_frontier.truncate(1000);
+        frontier = next_frontier;
+    }
+
+    let mut ordered: Vec<(i64, String)> = best_rank.into_iter().map(|(rid, sc)| (sc, rid)).collect();
+    ordered.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let cand_rids: Vec<String> = ordered.into_iter().map(|(_, rid)| rid).collect();
+    if cand_rids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let valid_ids = valid_fact_revision_ids(conn, space_id, branch_id, seq_cutoff, valid_at_micros, include_disputed, &cand_rids)?;
+    Ok(cand_rids.into_iter().filter(|rid| valid_ids.contains(rid)).collect())
+}
+
+fn apply_personal_candidate_policy_and_reinforcement(
+    conn: &Connection,
+    params: &RecallParams,
+    items: &mut Vec<RecalledItem>,
+) -> LocalResult<()> {
+    let keys: Vec<crate::memory_policy::PolicyItemKey> = items.iter().map(|c| (c.space_id, c.item_kind.clone(), c.id)).collect();
+    let allowed = crate::memory_policy::filter_allowed_items(conn, &keys, params.include_expired, params.max_sensitivity_rank)?;
+    items.retain(|c| allowed.contains(&(c.space_id, c.item_kind.clone(), c.id)));
+    if params.access_reinforcement {
+        let rem_keys: Vec<crate::memory_policy::PolicyItemKey> = items.iter().map(|c| (c.space_id, c.item_kind.clone(), c.id)).collect();
+        let mults = crate::memory_policy::load_access_multipliers(conn, &rem_keys, true)?;
+        for c in items.iter_mut() {
+            let m = mults.get(&(c.space_id, c.item_kind.clone(), c.id)).copied().unwrap_or(1.0);
+            c.access_multiplier = m;
+            c.score *= m;
+        }
+    }
+    Ok(())
+}
+
 pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Option<&[f32]>) -> LocalResult<(Vec<RecalledItem>, Vec<Value>)> {
     if params.known_at.is_none() && params.valid_at.is_none() {
         return recall_search_current_fast(conn, params, query_vector);
@@ -1075,27 +1208,14 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
                 }
             }
 
-            // graph channel: entity mention in query expands via subject/object entity links
+            // graph channel: alias/canonical seed + subject/object 1-2 hop BFS (aligned with Server)
             if params.wants_channel("graph") {
-                let q_lower = params.query.to_lowercase();
-                let mut matched_entities: Vec<String> = Vec::new();
-                let mut estmt = conn.prepare("SELECT entity_id, canonical_name FROM entities WHERE space_id=?1")?;
-                let erows = estmt.query_map(params![sid.to_string()], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-                for er in erows.flatten() {
-                    if er.1.chars().count() >= 2 && q_lower.contains(&er.1.to_lowercase()) {
-                        matched_entities.push(er.0);
-                    }
-                }
-                if !matched_entities.is_empty() {
-                    let mset: HashSet<&str> = matched_entities.iter().map(|s| s.as_str()).collect();
-                    let mut gk = 0i64;
-                    for f in &facts {
-                        let subj_s = f.subject_entity_id.to_string();
-                        if mset.contains(subj_s.as_str()) || params.subject_entity_ids.contains(&f.subject_entity_id) {
-                            gk += 1;
-                            rank_map.entry(f.revision_id.to_string()).or_default().insert("graph".into(), gk);
-                        }
-                    }
+                let ranked = graph_channel_ranked_ids(conn, *sid, &params.query, &params.subject_entity_ids, branch_id, seq_cutoff, &valid_at, params.include_disputed)?;
+                let mut gk = 0i64;
+                for id in ranked {
+                    if !fact_valid_ids.contains(&id) { continue; }
+                    gk += 1;
+                    rank_map.entry(id).or_default().insert("graph".into(), gk);
                 }
             }
 
@@ -1127,6 +1247,7 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
                 let boost = if params.predicates.contains(&f.predicate_id) { 1.25 } else { 1.0 };
                 let iv = valid_interval_json(&f.valid_from, f.valid_to.as_deref());
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "facts".into(), item_kind: "semantic".into(), id: f.revision_id, space_id: *sid,
                     text: fact_display_text(conn, *sid, &f.predicate_id, f.object_entity_id.as_deref(), f.object_value_json.as_deref(), ""), score: rrf * boost, channels: ch_clean,
                     revision_id: Some(f.revision_id), procedure_version_id: None,
@@ -1219,6 +1340,7 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
                     .and_then(|v| v.get("inline_text").and_then(Value::as_str).map(str::to_string))
                     .unwrap_or_default();
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "episodes".into(), item_kind: "episodic".into(), id: e.episode_id, space_id: *sid,
                     text: ep_text, score: rrf, channels: ch_clean,
                     revision_id: None, procedure_version_id: None, status: None,
@@ -1239,6 +1361,7 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
                 let rk = (idx + 1) as i64;
                 let score = if pinned != 0 { 2.0 } else { memtrace_core::context_pack::rrf_score_from_rank(rk, 1.0) };
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "core_blocks".into(), item_kind: "context_block".into(), id: bid, space_id: *sid,
                     text: format!("[{label}] {content}"), score, channels: [("context_block".into(), rk)].into_iter().collect(),
                     revision_id: None, procedure_version_id: None, status: None, trust_tier: None, modality: None,
@@ -1264,6 +1387,7 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
                 rk += 1;
                 let Ok(pvid) = Uuid::parse_str(&pvid_s) else { continue };
                 all_candidates.push(RecalledItem {
+                    access_multiplier: 1.0,
                     section: "procedures".into(), item_kind: "procedural".into(), id: pvid, space_id: *sid,
                     text: format!("[{name}] {desc}"), score: memtrace_core::context_pack::rrf_score_from_rank(rk, 1.0),
                     channels: [("procedural".into(), rk)].into_iter().collect(),
@@ -1275,6 +1399,7 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
         }
     }
 
+    apply_personal_candidate_policy_and_reinforcement(conn, params, &mut all_candidates)?;
     all_candidates.sort_by(|a, b| {
         b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| b.confidence.unwrap_or(0.0).partial_cmp(&a.confidence.unwrap_or(0.0)).unwrap_or(std::cmp::Ordering::Equal))

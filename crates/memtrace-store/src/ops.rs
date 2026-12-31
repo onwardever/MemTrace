@@ -36,15 +36,25 @@ impl Engine {
         let kinds: Vec<String> = input.get("kinds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect())
             .unwrap_or_else(|| vec!["observations".into(), "profiles".into(), "procedures".into(), "dedupe".into(), "hierarchy".into()]);
 
+        let merge_gov = |mut s: Value, e: Value| -> Value {
+            if let (Some(sm), Some(em)) = (s.as_object_mut(), e.as_object()) {
+                for (k, v) in em {
+                    sm.insert(k.clone(), v.clone());
+                }
+            }
+            s
+        };
         if mode == "dry_run" {
             let summary = self.consolidate_preview(auth, space_id, branch_id).await?;
-            return Ok(json!({"status": "dry_run", "proposal_ids": [], "summary": summary}));
+            let gov = self.run_governance_consolidate_kinds(auth, space_id, &kinds, true).await?;
+            return Ok(json!({"status": "dry_run", "proposal_ids": [], "summary": merge_gov(summary, gov)}));
         }
 
         let do_commit = mode == "commit";
         let min_root_verified = input.get("min_root_verified").and_then(Value::as_i64).unwrap_or(5).clamp(1, 1000);
         let (proposal_ids, summary) = self.run_consolidation_with_min_roots(auth, space_id, branch_id, &kinds, do_commit, min_root_verified).await?;
-        Ok(json!({"status": "completed", "proposal_ids": proposal_ids, "summary": summary}))
+        let gov = self.run_governance_consolidate_kinds(auth, space_id, &kinds, false).await?;
+        Ok(json!({"status": "completed", "proposal_ids": proposal_ids, "summary": merge_gov(summary, gov)}))
     }
 
     async fn consolidate_preview(&self, auth: &AuthContext, space_id: Uuid, branch_id: Uuid) -> SResult<Value> {
@@ -897,7 +907,24 @@ Box::pin(async move {
         let limit = input.get("limit").and_then(Value::as_i64).unwrap_or(50).clamp(1, 500);
 
         let kind_orig = kind.clone();
+        let item_filter_c = input.get("item_id").and_then(Value::as_str).map(str::to_string);
         let records = match kind.as_str() {
+            "entity_merges" => {
+                self.store.run_space_tx(space_id, auth, |mut tx| {
+                    Box::pin(async move {
+                        let res = crate::entity_merge::list_entity_merges_tx(&mut tx, space_id, item_filter_c, limit).await;
+                        (tx, res)
+                    })
+                }).await?
+            }
+            "entity_merge_candidates" => {
+                self.store.run_space_tx(space_id, auth, |mut tx| {
+                    Box::pin(async move {
+                        let res = crate::entity_merge::compute_entity_merge_candidates_tx(&mut tx, space_id, limit).await;
+                        (tx, res)
+                    })
+                }).await?
+            }
             "provenance" => {
                 let rev_opt = input.get("revision_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
                 self.store.run_space_tx(space_id, auth, |mut tx| {
@@ -1280,6 +1307,12 @@ Box::pin(async move {
             }
             "build_space_hnsw_partial" => {
                 self.build_space_hnsw_partial_online(auth.tenant_id, sid).await
+            }
+            "entity_merge_candidates" => {
+                self.run_entity_merge_candidates_job(auth, sid).await
+            }
+            "retention_sweep" => {
+                self.run_retention_sweep_job(auth, sid).await
             }
             _ => Err(StoreError::business("MTX-JOB-UNKNOWN", format!("unknown job kind '{kind}'"))),
         }

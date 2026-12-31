@@ -129,6 +129,8 @@ impl Engine {
         let want_dense = enabled_channels.as_ref().map(|s| s.contains("dense")).unwrap_or(true);
         let want_time = enabled_channels.as_ref().map(|s| s.contains("time")).unwrap_or(true);
         let want_graph = enabled_channels.as_ref().map(|s| s.contains("graph")).unwrap_or(true);
+        let (include_expired, max_sens_rank_req, access_reinforcement) = crate::memory_policy::policy_input_params(input).map_err(StoreError::invalid_params)?;
+        let mut max_sens_rank = max_sens_rank_req;
 
         let as_of = input.get("as_of");
         let valid_at_explicit = as_of.and_then(|a| a.get("valid_at")).and_then(Value::as_str);
@@ -151,11 +153,23 @@ impl Engine {
             if found && m.get("mode").and_then(Value::as_str) == Some("snapshot") {
                 snapshot_pin = m.get("pinned_commit_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
             }
+            if found {
+                if let Some(mprof_id) = m.get("profile_id").and_then(Value::as_str).filter(|s| s.starts_with("mprof_")) {
+                    if let Ok(Some(p)) = self.load_mount_profile_row(auth, mprof_id).await {
+                        if let Some(ms) = p["spec"].get("max_sensitivity").and_then(Value::as_str) {
+                            max_sens_rank = memtrace_core::memory_policy::stricter_rank(max_sens_rank, Some(memtrace_core::memory_policy::sensitivity_rank_str(ms)));
+                        }
+                    }
+                }
+            }
         }
         if let Some(mp) = input.get("mount_profile_id").and_then(Value::as_str) {
             if let Some(prof) = self.load_mount_profile_row(auth, mp).await? {
                 if let Some(ip) = prof["spec"].get("identity_policy").and_then(Value::as_str) {
                     identity_policy = ip.to_string();
+                }
+                if let Some(ms) = prof["spec"].get("max_sensitivity").and_then(Value::as_str) {
+                    max_sens_rank = memtrace_core::memory_policy::stricter_rank(max_sens_rank, Some(memtrace_core::memory_policy::sensitivity_rank_str(ms)));
                 }
                 for entry in prof["spec"]["spaces"].as_array().into_iter().flatten() {
                     let sid_u = entry.get("space_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
@@ -395,17 +409,54 @@ Box::pin(async move {
                             "SELECT DISTINCT m.entity_id FROM ( \
                                 SELECT e.entity_id FROM entities e WHERE e.space_id=$1 AND e.merged_into_entity_id IS NULL AND char_length(e.canonical_name) >= 2 AND $2 ILIKE '%' || e.canonical_name || '%' \
                                 UNION \
-                                SELECT a.entity_id FROM entity_aliases a WHERE a.space_id=$1 AND char_length(a.normalized_alias) >= 2 AND $2 ILIKE '%' || a.normalized_alias || '%' \
+                                SELECT COALESCE(e.merged_into_entity_id, a.entity_id) AS entity_id FROM entity_aliases a JOIN entities e ON e.space_id=a.space_id AND e.entity_id=a.entity_id WHERE a.space_id=$1 AND char_length(a.normalized_alias) >= 2 AND $2 ILIKE '%' || a.normalized_alias || '%' \
                              ) m LIMIT 20",
                         )
                         .bind(sid)
                         .bind(&query_c)
                         .fetch_all(&mut *conn)
                         .await?;
-                        let ent_ids: Vec<Uuid> = matched_ents.into_iter().map(|r| r.get::<Uuid, _>("entity_id")).collect();
-                        if !ent_ids.is_empty() {
-                            let mut visited_ents: HashSet<Uuid> = ent_ids.iter().copied().collect();
-                            let mut frontier = ent_ids.clone();
+                        let seed_ents: Vec<Uuid> = matched_ents.into_iter().map(|r| r.get::<Uuid, _>("entity_id")).collect();
+                        if !seed_ents.is_empty() {
+                            let mi_rows = sqlx::query("SELECT entity_id, merged_into_entity_id FROM entities WHERE space_id=$1 AND merged_into_entity_id IS NOT NULL LIMIT 50000")
+                                .bind(sid).fetch_all(&mut *conn).await?;
+                            let mut mi_map: HashMap<Uuid, Uuid> = HashMap::new();
+                            for mr in mi_rows {
+                                mi_map.insert(mr.get("entity_id"), mr.get("merged_into_entity_id"));
+                            }
+                            let mut child_map: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+                            for (c, p) in &mi_map {
+                                child_map.entry(*p).or_default().push(*c);
+                            }
+                            let mut expanded: HashSet<Uuid> = HashSet::new();
+                            let mut stack: Vec<Uuid> = seed_ents.into_iter().map(|mut u| {
+                                let mut visited_u = HashSet::new();
+                                visited_u.insert(u);
+                                for _ in 0..8 {
+                                    match mi_map.get(&u) {
+                                        Some(nx) if visited_u.insert(*nx) => u = *nx,
+                                        _ => break,
+                                    }
+                                }
+                                u
+                            }).collect();
+                            while let Some(cur) = stack.pop() {
+                                if !expanded.insert(cur) {
+                                    continue;
+                                }
+                                if let Some(kids) = child_map.get(&cur) {
+                                    for k in kids {
+                                        if !expanded.contains(k) {
+                                            stack.push(*k);
+                                        }
+                                    }
+                                }
+                            }
+                            let mut init_frontier: Vec<Uuid> = expanded.into_iter().collect();
+                            init_frontier.sort();
+                            init_frontier.truncate(1000);
+                            let mut visited_ents: HashSet<Uuid> = init_frontier.iter().copied().collect();
+                            let mut frontier = init_frontier;
                             for hop in 1..=2 {
                                 let rows = sqlx::query(
                                     "SELECT revision_id, subject_entity_id, object_entity_id FROM assertion_revisions WHERE space_id=$1 AND (subject_entity_id = ANY($2) OR object_entity_id = ANY($2)) ORDER BY revision_id LIMIT 400",
@@ -630,6 +681,48 @@ Box::pin(async move {
             all_candidates.append(&mut batch);
         }
 
+        let mut allowed_keys: HashSet<(Uuid, String, Uuid)> = HashSet::new();
+        let mut mult_by_space_id: HashMap<(Uuid, Uuid), f64> = HashMap::new();
+        {
+            let mut cand_sids: Vec<Uuid> = all_candidates.iter().map(|c| c.space_id).collect();
+            cand_sids.sort();
+            cand_sids.dedup();
+            for csid in cand_sids {
+                let pairs: Vec<(String, Uuid)> = all_candidates.iter().filter(|c| c.space_id == csid).map(|c| (c.item_kind.clone(), c.id)).collect();
+                if pairs.is_empty() {
+                    continue;
+                }
+                let inc_exp = include_expired;
+                let mr = max_sens_rank;
+                let reinf = access_reinforcement;
+                let (allowed_local, mult_local): crate::memory_policy::SpacePolicyMaps = self.store.run_space_tx(csid, auth, move |mut tx| {
+                    Box::pin(async move {
+                        let res = async {
+                            let now = Utc::now();
+                            let a = crate::memory_policy::filter_allowed_pairs_tx(&mut tx, csid, &pairs, inc_exp, mr, now).await?;
+                            let m = crate::memory_policy::load_access_multipliers_tx(&mut tx, csid, &pairs, reinf, now).await?;
+                            Ok((a, m))
+                        }.await;
+                        (tx, res)
+                    })
+                }).await?;
+                for (k, id) in allowed_local {
+                    allowed_keys.insert((csid, k, id));
+                }
+                for ((k, id), mv) in mult_local {
+                    mult_by_space_id.insert((csid, id), mv);
+                    let _ = k;
+                }
+            }
+        }
+        all_candidates.retain(|c| allowed_keys.contains(&(c.space_id, c.item_kind.clone(), c.id)));
+        if access_reinforcement {
+            for c in all_candidates.iter_mut() {
+                let m = mult_by_space_id.get(&(c.space_id, c.id)).copied().unwrap_or(1.0);
+                c.score *= m;
+            }
+        }
+
         // Sort by RRF score desc with tie-break on confidence and dedupe by (item_kind, id).
         all_candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
         let mut seen: HashSet<(String, Uuid)> = HashSet::new();
@@ -651,7 +744,8 @@ Box::pin(async move {
                     item["citations"] = json!(cites);
                 }
             }
-            views.push(CandidateView { section: c.section.clone(), item_kind: c.item_kind.clone(), id: c.id, item, channels: c.channels });
+            let am = mult_by_space_id.get(&(c.space_id, c.id)).copied().unwrap_or(1.0);
+            views.push(CandidateView { section: c.section.clone(), item_kind: c.item_kind.clone(), id: c.id, space_id: c.space_id, item, channels: c.channels, access_multiplier: am });
         }
 
         let _ = q_tokens;
@@ -712,9 +806,14 @@ Box::pin(async move {
         if input.get("persona_transfer").and_then(Value::as_bool) == Some(true) {
             identity_policy = "persona_transfer".into();
         }
-        let results: Vec<Value> = views.into_iter().take(top_k).map(|v| {
+        let access_reinforcement = input.get("access_reinforcement").and_then(Value::as_bool).unwrap_or(true);
+        let mut results: Vec<Value> = Vec::new();
+        let mut selected_for_access: Vec<(Uuid, String, Uuid)> = Vec::new();
+        for v in views.into_iter().take(top_k) {
             let mut item = v.item;
+            selected_for_access.push((v.space_id, v.item_kind.clone(), v.id));
             if explain {
+                item["access_multiplier"] = json!(v.access_multiplier);
                 item["channel_ranks"] = json!(v.channels);
             }
             if item.get("trust_tier").and_then(Value::as_str) == Some("external_untrusted") {
@@ -730,8 +829,11 @@ Box::pin(async move {
                     }
                 }
             }
-            item
-        }).collect();
+            results.push(item);
+        }
+        if access_reinforcement && !selected_for_access.is_empty() {
+            let _ = self.record_access_selected(auth, &selected_for_access).await;
+        }
         let out = json!({
             "results": results,
             "snapshot_commits": snapshots,
@@ -758,6 +860,8 @@ Box::pin(async move {
         }
         let budget = input.get("token_budget").and_then(Value::as_u64).unwrap_or(2000).max(128) as usize;
         let (views, snapshots, base_warnings) = self.recall_candidates(auth, input, None).await?;
+        let access_reinforcement = input.get("access_reinforcement").and_then(Value::as_bool).unwrap_or(true);
+        let view_kind_map: HashMap<Uuid, (Uuid, String)> = views.iter().map(|v| (v.id, (v.space_id, v.item_kind.clone()))).collect();
 
         let candidates: Vec<ContextCandidate> = views.into_iter().map(|v| ContextCandidate {
             item_kind: v.item_kind,
@@ -843,6 +947,14 @@ Box::pin(async move {
         let trace = pack_out.trace;
         let trace_hash = pack_out.trace_hash;
         let causal_token = self.build_causal_token(&snapshots);
+        let mut selected_for_access: Vec<(Uuid, String, Uuid)> = Vec::new();
+        for r in &pack_out.item_refs {
+            if let Some(id_s) = r.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) {
+                if let Some((sp, ik)) = view_kind_map.get(&id_s) {
+                    selected_for_access.push((*sp, ik.clone(), id_s));
+                }
+            }
+        }
 
         // Persist pack and trace atomically in first involved space.
         if let Some(first_sid) = snapshots.first().and_then(|s| s["space_id"].as_str()).and_then(|s| Uuid::parse_str(s).ok()) {
@@ -872,6 +984,9 @@ Box::pin(async move {
 }).await?;
         }
 
+        if access_reinforcement && !selected_for_access.is_empty() {
+            let _ = self.record_access_selected(auth, &selected_for_access).await;
+        }
         let nav_sids: Vec<Uuid> = snapshots.iter().filter_map(|s| s["space_id"].as_str()).filter_map(|s| Uuid::parse_str(s).ok()).collect();
         let nav_md = self.compact_memory_index_for_pack(auth, &nav_sids, input.get("session_id").and_then(Value::as_str)).await.unwrap_or_default();
         let final_text = if nav_md.is_empty() { pack_out.text.clone() } else { pack_out.text.replacen("<memory_context>", &format!("<memory_context>
@@ -897,6 +1012,8 @@ pub struct CandidateView {
     pub section: String,
     pub item_kind: String,
     pub id: Uuid,
+    pub space_id: Uuid,
     pub item: Value,
     pub channels: BTreeMap<String, i64>,
+    pub access_multiplier: f64,
 }

@@ -48,10 +48,10 @@ pub fn extract_mount_profile_from_path(path: &str) -> Option<String> {
 
 fn tool_meta(name: &str) -> (&'static str, bool, bool, bool) {
     match name {
-        "memtrace_context" => ("获取带预算、来源与因果快照的上下文包 ContextPack（记忆正文直接在 content 文本块与 text 字段返回），适合对话轮次前调用。", true, false, true),
-        "memtrace_recall" => ("混合检索情景/语义/程序性记忆（每条结果的正文在 content 文本块与 text 字段直接返回，无需再调 inspect 取正文），支持 as_of 双时态、分支、挂载句柄与过滤召回。", true, false, true),
-        "memtrace_remember" => ("写入情景(episode)、语义(fact)或规则候选(rule)记忆，支持幂等键、作用域与有效期。", false, false, true),
-        "memtrace_correct" => ("修正、使失效、排期生效或安全擦除既有记忆，支持因果前置版本与冲突检测。", false, true, false),
+        "memtrace_context" => ("获取带预算、来源与因果快照的上下文包 ContextPack（记忆正文直接在 content 文本块与 text 字段返回），支持 view=pack/index/topic 渐进浏览与 topic_path、max_sensitivity、include_expired，适合对话轮次前调用。", true, false, true),
+        "memtrace_recall" => ("混合检索情景/语义/程序性记忆（每条结果的正文在 content 文本块与 text 字段直接返回），支持 as_of 双时态、别名与1-2跳图检索、max_sensitivity/include_expired 过滤、explain 访问强化系数与挂载句柄。", true, false, true),
+        "memtrace_remember" => ("写入情景(episode)、语义(fact)、规则候选(rule)或版本化上下文块(block)记忆，支持幂等键、敏感度 sensitivity、保留期 retention_until、块 CAS expected_version。", false, false, true),
+        "memtrace_correct" => ("修正、使失效、排期生效或安全擦除既有记忆与上下文块，支持实体可逆合并/撤销(target_kind=entity, mode=merge/unmerge, target_entity_id)，支持因果前置版本与冲突检测。", false, true, false),
         "memtrace_feedback" => ("记录程序性技能/规则在具体任务运行(task_run_id)上的反馈，驱动固化生命周期。", false, false, false),
         "memtrace_procedure" => ("查询程序性技能/规则候选（match/get）、检查工具绑定（check_binding）或上报任务运行（report_run）；晋升/激活经提案由 memtrace_conflict 审批（memory:policy）。", false, false, false),
         "memtrace_mount" => ("创建/列出/查看/撤销跨智能体记忆挂载（live_ro/live_rw/snapshot/fork/overlay 与 MountProfile URL）。", false, false, false),

@@ -178,6 +178,24 @@ impl PersonalEngine {
         if rp.top_k == 0 {
             rp.top_k = 20;
         }
+        if let Some(mref) = input.get("mount_profile_id").and_then(Value::as_str).or_else(|| input.get("mount_id").and_then(Value::as_str)).map(str::to_string) {
+            if let Some(sid) = rp.space_ids.first().copied() {
+                let spec_s: Option<String> = self.db.read(move |conn| {
+                    let r: rusqlite::Result<String> = conn.query_row(
+                        "SELECT spec_json FROM mounts WHERE (mount_profile_id=?1 OR mount_id=?1) AND space_id=?2 AND status='active' LIMIT 1",
+                        rusqlite::params![mref, sid.to_string()], |r| r.get(0),
+                    );
+                    Ok(r.ok())
+                }).await?;
+                if let Some(sj) = spec_s {
+                    if let Ok(sv) = serde_json::from_str::<Value>(&sj) {
+                        if let Some(ms) = sv.get("max_sensitivity").and_then(Value::as_str) {
+                            rp.max_sensitivity_rank = memtrace_core::memory_policy::stricter_rank(rp.max_sensitivity_rank, Some(memtrace_core::memory_policy::sensitivity_rank_str(ms)));
+                        }
+                    }
+                }
+            }
+        }
         let qv = if rp.wants_channel("dense") { self.precomputed_query_vector(&rp.query).await? } else { None };
         self.db
             .read(move |conn| {
@@ -201,10 +219,14 @@ impl PersonalEngine {
             identity_policy = "persona_transfer".into();
         }
 
+        let access_reinforcement = input.get("access_reinforcement").and_then(Value::as_bool).unwrap_or(true);
         let mut out_items = Vec::new();
+        let mut selected_for_access: Vec<crate::memory_policy::PolicyItemKey> = Vec::new();
         for v in views.into_iter().take(top_k) {
             let mut item = v.to_context_item();
+            selected_for_access.push((v.space_id, v.item_kind.clone(), v.id));
             if explain {
+                item["access_multiplier"] = json!(v.access_multiplier);
                 item["channel_ranks"] = json!(v.channels);
             }
             if item.get("trust_tier").and_then(Value::as_str) == Some("external_untrusted") {
@@ -221,6 +243,12 @@ impl PersonalEngine {
                 }
             }
             out_items.push(item);
+        }
+        if access_reinforcement && !selected_for_access.is_empty() {
+            let _ = self.db.write(move |conn| {
+                crate::memory_policy::record_selected_access(conn, &selected_for_access)?;
+                Ok(())
+            }).await;
         }
 
         Ok(json!({
@@ -240,6 +268,8 @@ impl PersonalEngine {
         }
         let budget = input.get("token_budget").and_then(Value::as_u64).unwrap_or(2000).max(128) as usize;
         let (views, snapshots) = self.recall_internal(input).await?;
+        let access_reinforcement = input.get("access_reinforcement").and_then(Value::as_bool).unwrap_or(true);
+        let view_kind_map: std::collections::HashMap<Uuid, (String, Uuid)> = views.iter().map(|v| (v.id, (v.item_kind.clone(), v.space_id))).collect();
         let candidates: Vec<_> = views.iter().map(|v| v.to_context_candidate()).collect();
         let (mut grouped, warnings) = group_candidates_for_pack(candidates, vec![]);
 
@@ -267,7 +297,15 @@ impl PersonalEngine {
         let trace = pack_out.trace.clone();
         let trace_hash = pack_out.trace_hash.clone();
         let snap_c = Value::Array(snapshots.clone());
-        let refs_c = Value::Array(pack_out.item_refs.clone());
+        let mut selected_for_access: Vec<crate::memory_policy::PolicyItemKey> = Vec::new();
+        for r in &pack_out.item_refs {
+            if let Some(id_s) = r.get("id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()) {
+                if let Some((ik, sp)) = view_kind_map.get(&id_s) {
+                    selected_for_access.push((*sp, ik.clone(), id_s));
+                }
+            }
+        }
+        let refs_c = Value::Array(pack_out.item_refs);
         let snap_str = serde_json::to_string(&snap_c).unwrap_or_else(|_| "[]".into());
         let refs_str = serde_json::to_string(&refs_c).unwrap_or_else(|_| "[]".into());
         let trace_str = serde_json::to_string(&trace).unwrap_or_else(|_| "{}".into());
@@ -285,6 +323,9 @@ impl PersonalEngine {
                 "INSERT INTO retrieval_traces(pack_id, space_id, trace_json, created_at) VALUES(?1, ?2, ?3, ?4)",
                 params![pack_id_s, first_sid.to_string(), trace_str, now],
             )?;
+            if access_reinforcement && !selected_for_access.is_empty() {
+                crate::memory_policy::record_selected_access(conn, &selected_for_access)?;
+            }
             Ok(())
         }).await?;
 
@@ -365,6 +406,8 @@ impl PersonalEngine {
         let content_for_tx = clean_content.clone();
         let warnings_for_tx = warnings.clone();
         let default_branch_fallback = self.default_branch_id();
+        let (sensitivity_val, retention_dt) = memtrace_core::memory_policy::remember_sensitivity_and_retention(input).map_err(PersonalError::invalid_params)?;
+        let retention_until_str_val: Option<String> = retention_dt.map(crate::db::to_micros_str);
 
         self.db.write(move |conn| {
             // Verify target space & branch exist; resolve default branch if branch belongs to another space.
@@ -405,15 +448,15 @@ impl PersonalEngine {
                 let subj_arr: Vec<String> = Vec::new();
                 let _ = subj_arr;
                 conn.execute(
-                    "INSERT INTO episodes(episode_id, space_id, session_id, actor_id, experiencer_id, subject_ids_json, source_kind, trust_tier, modality, polarity, reference_time, occurred_from, occurred_to, time_precision, time_zone, content_json, content_sha256, sensitivity, legal_hold, commit_id, local_seq, created_at) \
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'instant',?14,?15,?16,'none',0,?17,?18,?19)",
+                    "INSERT INTO episodes(episode_id, space_id, session_id, actor_id, experiencer_id, subject_ids_json, source_kind, trust_tier, modality, polarity, reference_time, occurred_from, occurred_to, time_precision, time_zone, content_json, content_sha256, legal_hold, commit_id, local_seq, created_at, sensitivity, retention_until) \
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,'instant',?14,?15,?16,0,?17,?18,?19,?20,?21)",
                     params![
                         episode_id.to_string(), space_id.to_string(), session_id.as_deref(), principal.as_str(), principal.as_str(),
                         serde_json::to_string(&subject_ids).unwrap_or_else(|_| "[]".into()),
                         source_kind.as_str(), trust_tier.as_str(), modality.as_str(), polarity.as_str(),
                         reference_time.as_str(), occ_from.as_str(), occ_to.as_deref(),
                         time_zone_opt.as_deref(), content_json.as_str(), csha.as_str(),
-                        commit_id.to_string(), local_seq, now.as_str(),
+                        commit_id.to_string(), local_seq, now.as_str(), sensitivity_val, retention_until_str_val,
                     ],
                 )?;
                 upsert_search_doc(conn, "episode", &episode_id.to_string(), &text.chars().take(64).collect::<String>(), text)?;
@@ -681,6 +724,15 @@ impl PersonalEngine {
             let bid = item_uuid.ok_or_else(|| PersonalError::invalid_params("item_id (block uuid) required for context_block erase"))?;
             let idem_key = input.get("idempotency_key").and_then(Value::as_str).map(str::to_string);
             return self.erase_context_block_mcp(auth, space_id, bid, idem_key).await;
+        }
+
+        if target_kind == "entity" {
+            if mode != "merge" && mode != "unmerge" {
+                return Err(PersonalError::invalid_params("entity correction only supports mode='merge' or mode='unmerge'"));
+            }
+            let iid = item_uuid.ok_or_else(|| PersonalError::invalid_params("item_id (entity uuid) required for entity merge/unmerge"))?;
+            let target_uid = input.get("target_entity_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+            return self.correct_entity_merge_mcp(auth, space_id, iid, target_uid, &mode, &reason).await;
         }
 
         if target_kind == "source" {
@@ -1282,7 +1334,12 @@ impl PersonalEngine {
         let space_id = self.resolve_space_id(input)?;
         let principal = auth.principal_id.clone();
 
-        self.db.write(move |conn| {
+        let kinds_in: Vec<String> = input.get("kinds").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let run_ret = kinds_in.iter().any(|k| k == "retention");
+        let run_ent = kinds_in.iter().any(|k| k == "entity_merges");
+        let is_dry = mode == "dry_run";
+        let principal_gov = principal.clone();
+        let mut out: Value = self.db.write(move |conn| {
             let now = now_micros();
             // Collect duplicate revision pairs with identical display value.
             let mut dup_pairs: Vec<(String, String)> = Vec::new();
@@ -1339,7 +1396,43 @@ impl PersonalEngine {
                     "summary": {"mode_commit": true, "dedupe_links": applied_dedupe, "dirty_summaries_recomputed": 0},
                 }))
             }
-        }).await
+        }).await?;
+
+        if run_ret || run_ent {
+            let extra: Value = if is_dry {
+                self.db.read(move |conn| {
+                    let mut obj = serde_json::Map::new();
+                    if run_ret {
+                        obj.insert("retention_expired_episodes".into(), json!(crate::entity_merge::count_expired_retention_local(conn, space_id)?));
+                    }
+                    if run_ent {
+                        let c = crate::entity_merge::compute_entity_merge_candidates_local(conn, space_id, 200)?;
+                        obj.insert("entity_merge_candidates".into(), json!(c.len()));
+                    }
+                    Ok(Value::Object(obj))
+                }).await?
+            } else {
+                self.db.write(move |conn| {
+                    let mut obj = serde_json::Map::new();
+                    if run_ret {
+                        obj.insert("retention_expired_episodes".into(), json!(crate::entity_merge::run_retention_sweep_local(conn, space_id, &principal_gov)?));
+                    }
+                    if run_ent {
+                        let n = crate::entity_merge::propose_entity_merge_candidates_local(conn, space_id, &principal_gov, 200)?;
+                        obj.insert("entity_merge_candidates_proposed".into(), json!(n));
+                    }
+                    Ok(Value::Object(obj))
+                }).await?
+            };
+            if let Some(sm) = out.get_mut("summary").and_then(Value::as_object_mut) {
+                if let Some(eobj) = extra.as_object() {
+                    for (k, v) in eobj {
+                        sm.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     pub async fn tool_conflict(&self, auth: &PersonalAuth, input: &Value) -> LocalResult<Value> {
@@ -1516,6 +1609,8 @@ impl PersonalEngine {
 
         self.db.read(move |conn| {
             let records: Vec<Value> = match kind.as_str() {
+                "entity_merges" => crate::entity_merge::list_entity_merges_local(conn, space_id, item_id.as_deref(), limit)?,
+                "entity_merge_candidates" => crate::entity_merge::compute_entity_merge_candidates_local(conn, space_id, limit)?,
                 "why_recalled" => {
                     let row: Option<(String, String)> = match &pack_id {
                         Some(p) => conn.query_row("SELECT pack_id, trace_json FROM retrieval_traces WHERE space_id=?1 AND pack_id=?2", params![space_id.to_string(), p], |r| Ok((r.get(0)?, r.get(1)?))).ok(),

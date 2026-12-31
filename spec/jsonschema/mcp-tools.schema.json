@@ -235,6 +235,11 @@
             "type": "integer",
             "minimum": 1
           }
+        },
+        "access_multiplier": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 10
         }
       }
     },
@@ -441,6 +446,23 @@
         "topic_path": {
           "type": "string",
           "maxLength": 512
+        },
+        "max_sensitivity": {
+          "type": "string",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "pii"
+          ]
+        },
+        "include_expired": {
+          "type": "boolean",
+          "default": false
+        },
+        "access_reinforcement": {
+          "type": "boolean",
+          "default": true
         }
       },
       "allOf": [
@@ -660,6 +682,23 @@
         "causal_token": {
           "type": "string",
           "maxLength": 8192
+        },
+        "max_sensitivity": {
+          "type": "string",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "pii"
+          ]
+        },
+        "include_expired": {
+          "type": "boolean",
+          "default": false
+        },
+        "access_reinforcement": {
+          "type": "boolean",
+          "default": true
         }
       }
     },
@@ -840,6 +879,26 @@
         "description": {
           "type": "string",
           "maxLength": 500
+        },
+        "sensitivity": {
+          "type": "string",
+          "enum": [
+            "public",
+            "internal",
+            "confidential",
+            "pii"
+          ],
+          "default": "internal"
+        },
+        "retention_until": {
+          "anyOf": [
+            {
+              "$ref": "https://schemas.memtrace.dev/common/v1/common.schema.json#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -908,7 +967,8 @@
             "procedure",
             "episode",
             "source",
-            "context_block"
+            "context_block",
+            "entity"
           ]
         },
         "mode": {
@@ -917,7 +977,9 @@
             "supersede",
             "correct",
             "erase",
-            "restore"
+            "restore",
+            "merge",
+            "unmerge"
           ]
         },
         "reason": {
@@ -984,6 +1046,9 @@
         },
         "branch_id": {
           "$ref": "#/$defs/uuid"
+        },
+        "target_entity_id": {
+          "$ref": "#/$defs/uuid"
         }
       },
       "allOf": [
@@ -1043,6 +1108,75 @@
                 "const": "erase"
               }
             }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "target_kind"
+            ],
+            "properties": {
+              "target_kind": {
+                "const": "entity"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "item_id"
+            ],
+            "properties": {
+              "mode": {
+                "enum": [
+                  "merge",
+                  "unmerge"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "not": {
+              "required": [
+                "target_kind"
+              ],
+              "properties": {
+                "target_kind": {
+                  "const": "entity"
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "invalidate",
+                  "supersede",
+                  "correct",
+                  "erase",
+                  "restore"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "merge"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "target_entity_id"
+            ]
           }
         }
       ]
@@ -1542,7 +1676,9 @@
               "profiles",
               "procedures",
               "dedupe",
-              "hierarchy"
+              "hierarchy",
+              "entity_merges",
+              "retention"
             ]
           }
         },
@@ -1850,7 +1986,9 @@
             "job",
             "revisions",
             "rollback_impact",
-            "verify_erasure"
+            "verify_erasure",
+            "entity_merges",
+            "entity_merge_candidates"
           ]
         },
         "space_id": {

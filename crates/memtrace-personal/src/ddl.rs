@@ -1,7 +1,69 @@
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 pub const MIGRATE_V1_TO_V2_SQL: &str = r#"
 CREATE INDEX IF NOT EXISTS context_blocks_label_scope_idx ON context_blocks(space_id, label, scope, session_id);
+"#;
+
+pub const MIGRATE_V2_TO_V3_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS entity_merges (
+  merge_id TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL,
+  source_entity_id TEXT NOT NULL,
+  target_entity_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'applied' CHECK(status IN ('proposed', 'applied', 'reverted')),
+  reason TEXT NOT NULL DEFAULT '',
+  match_basis TEXT NOT NULL DEFAULT '',
+  actor_principal_id TEXT NOT NULL,
+  commit_id TEXT,
+  revert_commit_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS trg_entity_merges_no_delete BEFORE DELETE ON entity_merges BEGIN SELECT RAISE(ABORT, 'entity_merges is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_entity_merges_state_guard BEFORE UPDATE ON entity_merges WHEN NOT (
+  OLD.merge_id = NEW.merge_id AND OLD.space_id = NEW.space_id AND OLD.source_entity_id = NEW.source_entity_id
+  AND OLD.target_entity_id = NEW.target_entity_id AND OLD.reason = NEW.reason AND OLD.match_basis = NEW.match_basis AND OLD.created_at = NEW.created_at
+  AND ((OLD.status='proposed' AND NEW.status='applied') OR (OLD.status='applied' AND NEW.status='reverted'))
+) BEGIN SELECT RAISE(ABORT, 'illegal entity_merges state transition'); END;
+CREATE TABLE IF NOT EXISTS memory_access_stats (
+  space_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL CHECK(item_kind IN ('episodic', 'semantic', 'procedural')),
+  item_id TEXT NOT NULL,
+  access_count INTEGER NOT NULL DEFAULT 0 CHECK(access_count >= 0),
+  last_selected_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, item_kind, item_id)
+) STRICT;
+"#;
+
+pub const ENTITY_GOVERNANCE_DDL: &str = r#"
+CREATE TABLE entity_merges (
+  merge_id TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL,
+  source_entity_id TEXT NOT NULL,
+  target_entity_id TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'applied' CHECK(status IN ('proposed', 'applied', 'reverted')),
+  reason TEXT NOT NULL DEFAULT '',
+  match_basis TEXT NOT NULL DEFAULT '',
+  actor_principal_id TEXT NOT NULL,
+  commit_id TEXT,
+  revert_commit_id TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+CREATE TRIGGER trg_entity_merges_no_delete BEFORE DELETE ON entity_merges BEGIN SELECT RAISE(ABORT, 'entity_merges is immutable'); END;
+CREATE TRIGGER trg_entity_merges_state_guard BEFORE UPDATE ON entity_merges WHEN NOT (
+  OLD.merge_id = NEW.merge_id AND OLD.space_id = NEW.space_id AND OLD.source_entity_id = NEW.source_entity_id
+  AND OLD.target_entity_id = NEW.target_entity_id AND OLD.reason = NEW.reason AND OLD.match_basis = NEW.match_basis AND OLD.created_at = NEW.created_at
+  AND ((OLD.status='proposed' AND NEW.status='applied') OR (OLD.status='applied' AND NEW.status='reverted'))
+) BEGIN SELECT RAISE(ABORT, 'illegal entity_merges state transition'); END;
+CREATE TABLE memory_access_stats (
+  space_id TEXT NOT NULL,
+  item_kind TEXT NOT NULL CHECK(item_kind IN ('episodic', 'semantic', 'procedural')),
+  item_id TEXT NOT NULL,
+  access_count INTEGER NOT NULL DEFAULT 0 CHECK(access_count >= 0),
+  last_selected_at TEXT NOT NULL,
+  PRIMARY KEY (space_id, item_kind, item_id)
+) STRICT;
 "#;
 
 pub const INIT_SQL: &str = r#"

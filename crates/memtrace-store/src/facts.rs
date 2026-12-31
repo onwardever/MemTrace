@@ -66,6 +66,8 @@ pub struct EpisodeInput {
     pub time_zone: Option<String>,
     pub time_text: Option<String>,
     pub import_batch_id: Option<Uuid>,
+    pub sensitivity: String,
+    pub retention_until: Option<DateTime<Utc>>,
 }
 
 
@@ -85,8 +87,8 @@ pub async fn insert_episode_row(conn: &mut PgConnection, space_id: Uuid, input: 
     let index_body = to_index_terms(&body);
 
     sqlx::query(
-        "INSERT INTO episodes (tenant_id, space_id, episode_id, session_id, actor_id, experiencer_id, subject_ids, source_kind, trust_tier, modality, polarity, reference_time, occurred_from, occurred_to, time_precision, time_zone, time_text, content, content_sha256, search_body, import_batch_id)
-         VALUES (memtrace_ticket_tenant(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)",
+        "INSERT INTO episodes (tenant_id, space_id, episode_id, session_id, actor_id, experiencer_id, subject_ids, source_kind, trust_tier, modality, polarity, reference_time, occurred_from, occurred_to, time_precision, time_zone, time_text, content, content_sha256, search_body, import_batch_id, sensitivity, retention_until)
+         VALUES (memtrace_ticket_tenant(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)",
     )
     .bind(space_id)
     .bind(episode_id)
@@ -108,6 +110,8 @@ pub async fn insert_episode_row(conn: &mut PgConnection, space_id: Uuid, input: 
     .bind(&content_hash)
     .bind(&body)
     .bind(input.import_batch_id)
+    .bind(&input.sensitivity)
+    .bind(input.retention_until)
     .execute(&mut *conn)
     .await?;
 
@@ -718,6 +722,7 @@ Box::pin(async move {
         let trust_tier = default_source_trust_tier(source_kind).as_str().to_string();
         let modality = input.get("modality").and_then(Value::as_str).unwrap_or("actual").to_string();
         let polarity = input.get("polarity").and_then(Value::as_str).unwrap_or("positive").to_string();
+        let (write_sensitivity, write_retention_until) = memtrace_core::memory_policy::remember_sensitivity_and_retention(input).map_err(StoreError::invalid_params)?;
 
         let (occ_from, occ_to, time_precision) = if let Some(iv) = input.get("occurred_during") {
             let f = iv.get("from").and_then(Value::as_str).and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)).unwrap_or(reference_time);
@@ -750,6 +755,7 @@ Box::pin(async move {
                 subject_ids: subject_ids_in, source_kind: source_kind.as_str().into(), trust_tier: trust_tier.clone(),
                 modality, polarity, reference_time, occurred_from: occ_from, occurred_to: occ_to,
                 time_precision: time_precision.clone(), time_zone: time_zone.clone(), time_text: None, import_batch_id: None,
+                sensitivity: write_sensitivity.clone(), retention_until: write_retention_until,
             };
             let vectors = self.embedder.embed(std::slice::from_ref(&clean)).await?;
             let ep_vec = vectors.into_iter().next();
@@ -855,6 +861,7 @@ Box::pin(async move {
                 content_text: clean.clone(), session_id, experiencer_id: auth.agent_id.clone(), subject_ids: vec![subject_entity_id.to_string()],
                 source_kind: source_kind.as_str().into(), trust_tier: trust_tier.clone(), modality: modality.clone(), polarity: polarity.clone(),
                 reference_time, occurred_from: occ_from, occurred_to: occ_to, time_precision: time_precision.clone(), time_zone, time_text: None, import_batch_id: None,
+                sensitivity: write_sensitivity.clone(), retention_until: write_retention_until,
             };
 
             let idem_k_f = idem_key.clone();
@@ -933,6 +940,7 @@ Box::pin(async move {
                     content_text: clean.clone(), session_id, experiencer_id: auth.agent_id.clone(), subject_ids: vec![], source_kind: source_kind_str,
                     trust_tier: trust_tier.clone(), modality, polarity, reference_time, occurred_from: occ_from, occurred_to: occ_to,
                     time_precision, time_zone, time_text: None, import_batch_id: None,
+                    sensitivity: write_sensitivity.clone(), retention_until: write_retention_until,
                 }).await?;
                 let existing_proc: Option<Uuid> = sqlx::query_scalar("SELECT procedure_id FROM procedures WHERE space_id=$1 AND name=$2")
                     .bind(space_id).bind(&name).fetch_optional(&mut *conn).await?;
@@ -1059,6 +1067,17 @@ pub(crate) async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key
             let bid = Uuid::parse_str(item_id_s).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
             let idem_key = input.get("idempotency_key").and_then(Value::as_str).map(str::to_string);
             return self.erase_context_block_mcp(auth, space_id, branch_id, bid, idem_key).await;
+        }
+
+        if target_kind == "entity" {
+            if mode != "merge" && mode != "unmerge" {
+                return Err(StoreError::invalid_params("entity correction only supports mode='merge' or mode='unmerge'"));
+            }
+            let item_id_s = input.get("item_id").and_then(Value::as_str).ok_or_else(|| StoreError::invalid_params("item_id required for entity merge/unmerge"))?;
+            let eid = Uuid::parse_str(item_id_s).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
+            let target_uid = input.get("target_entity_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+            let reason = input.get("reason").and_then(Value::as_str).unwrap_or("");
+            return self.correct_entity_merge_mcp(auth, space_id, branch_id, eid, target_uid, &mode, reason).await;
         }
 
         if target_kind == "source" {
