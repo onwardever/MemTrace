@@ -6,6 +6,7 @@ pub mod context_pack;
 pub mod domain;
 pub mod embed;
 pub mod embed_hash;
+pub mod erasure;
 pub mod error;
 pub mod hash;
 pub mod mcp_summary;

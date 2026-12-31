@@ -148,7 +148,7 @@ curl -fsS -X POST http://127.0.0.1:8765/v1/tools/memtrace_transfer \
 
 ### 4. 安全门控与常见问题
 
-- **为什么导入的技能没有直接生效？** 跨信任边界导入的程序性规则/技能一律落为 `candidate` 候选、不自动进入 active 召回（防投毒设计）。审批通过后才会进入 active：
+- **为什么导入的技能没有直接生效？** 跨信任边界导入的程序性技能绝不自动进入 `active` 召回（防投毒设计）。状态按统一规则落位：源为 `candidate`/`validating`/`shadow`/`active` 的落为 `candidate`；源本身已是 `quarantined`/`rejected`/`deprecated` 的**保留原状态**（不会把隔离/拒绝/废弃洗成候选）；声明了派生来源 Episode 而在目标库含已擦除墓碑或缺失来源的技能强制落 `quarantined`（不可经提案激活）。只有 `candidate` 经下方审批通过后才进入 `active`：
   - 对 `import_plan`/`consolidate` 产生的 `proposals` 提案：调用 `memtrace_conflict`，传 `action="approve"`、`proposal_id`（及 `space_id`），调用方需具备 `memory:policy` scope；拒绝传 `action="reject"`。
   - 对程序性技能：提案（`activate_rule`/`promote_procedure` 等）同样通过 `memtrace_conflict` `action="approve"` 审批激活，审批时会核对工具绑定与根验证来源门控；`memtrace_procedure` 工具本身的 MCP `action` 只用于查询与运行反馈（`match`/`get`/`check_binding`/`report_run`）。同一套提案审批逻辑在单个事务内完成，重复审批已解决提案会返回冲突错误而非重复执行副作用。
 - **计划过期（`MTX-IMPORT-PLAN-EXPIRED`）**：`import_plan` 默认有效期 **1800 秒（30 分钟）**（`TransferConfig.plan_ttl_seconds` 默认值），过期后 `import_plans.status` 变为 `expired`，需重新发起 `import_plan`。已经成功 `applied` 的幂等回放不受 TTL 限制，重复执行返回原回执而不重复导入。

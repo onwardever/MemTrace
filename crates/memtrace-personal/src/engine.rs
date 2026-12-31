@@ -20,7 +20,7 @@ use memtrace_core::workflow::{check_workflow_binding, ToolInfo};
 use crate::auth::PersonalAuth;
 use crate::db::{
     append_audit, append_branch_event, commit_on_branch, ensure_database_initialized, meta_get,
-    next_space_seq, now_micros, parse_dt, remove_search_doc, scope_hash_of,
+    next_space_seq, now_micros, parse_dt, scope_hash_of,
     to_micros_input, to_micros_str, upsert_search_doc, DbHandle, DbPaths,
 };
 use crate::embed::{floats_to_le_blob, LocalEmbedder, OfflineHashEmbedder, OpenAiHttpEmbedder};
@@ -629,47 +629,22 @@ impl PersonalEngine {
         }).await
     }
 
-    /// Erase an episode into an irreversible tombstone via trigger-guarded UPDATE.
+    /// Erase an episode and retract its unsupported derived lineage (all-branch privacy erasure).
     pub async fn erase_episode(&self, auth: &PersonalAuth, space_id: Uuid, episode_id: Uuid, reason: &str) -> LocalResult<Value> {
-        auth.require_scope(ScopeName::Write)?;
-        let principal = auth.principal_id.clone();
-        let agent_id = auth.agent_id.clone();
-        let reason_c = reason.to_string();
-        let tenant_id = self.tenant_id();
-        self.db.write(move |conn| {
-            let legal_hold: Option<i64> = conn.query_row(
-                "SELECT legal_hold FROM episodes WHERE space_id=?1 AND episode_id=?2",
-                params![space_id.to_string(), episode_id.to_string()],
-                |r| r.get(0),
-            ).ok();
-            match legal_hold {
-                None => return Err(PersonalError::not_found(format!("episode {episode_id} not found"))),
-                Some(1) => return Err(PersonalError::business("MTX-LEGAL-HOLD", "episode is under legal_hold and cannot be erased")),
-                Some(_) => {}
-            }
-            let already: Option<String> = conn.query_row(
-                "SELECT erased_at FROM episodes WHERE episode_id=?1",
-                params![episode_id.to_string()],
-                |r| r.get(0),
-            ).ok().flatten();
-            if already.is_some() {
-                return Err(PersonalError::business("MTX-ALREADY-ERASED", "episode is already erased"));
-            }
-            let (target_bid, _, _) = crate::db::space_branch_meta(conn, space_id)?;
-            let receipt = commit_on_branch(conn, space_id, target_bid, &principal, &agent_id, &format!("erase episode: {reason_c}"), &episode_id.to_string(), None)?;
-            let now = now_micros();
-            conn.execute(
-                "UPDATE episodes SET erased_at=?1, content_json=NULL, content_sha256=NULL, blob_sha256=NULL, blob_bytes=NULL WHERE episode_id=?2 AND space_id=?3",
-                params![now, episode_id.to_string(), space_id.to_string()],
-            )?;
-            remove_search_doc(conn, "episode", &episode_id.to_string())?;
-            append_audit(conn, tenant_id, &principal, "episode.erase", Some(space_id), Some("episode"), Some(&episode_id.to_string()), "allow")?;
-            Ok(json!({"status": "applied", "commit_id": receipt.commit_id.to_string()}))
-        }).await
+        auth.require_scope(ScopeName::Erase)?;
+        self.erase_episodes_with_closure(auth, space_id, None, &[episode_id], reason).await
     }
 
     pub async fn tool_correct(&self, auth: &PersonalAuth, input: &Value) -> LocalResult<Value> {
-        auth.require_scope(ScopeName::Write)?;
+        let mode_early = input.get("mode").and_then(Value::as_str).unwrap_or("");
+        if mode_early == "erase" {
+            auth.require_scope(ScopeName::Erase)?;
+        } else {
+            auth.require_scope(ScopeName::Write)?;
+        }
+        if input.get("target_kind").and_then(Value::as_str) == Some("procedure") && mode_early != "erase" {
+            auth.require_scope(ScopeName::Policy)?;
+        }
         let space_id = self.resolve_space_id(input)?;
         let target_kind = input.get("target_kind").and_then(Value::as_str).unwrap_or("").to_string();
         let mode = input.get("mode").and_then(Value::as_str).unwrap_or("").to_string();
@@ -681,14 +656,34 @@ impl PersonalEngine {
         let agent_id = auth.agent_id.clone();
         let tenant_id = self.tenant_id();
 
-        if target_kind == "episode" && mode == "erase" {
-            let eid = item_uuid.ok_or_else(|| PersonalError::invalid_params("episode erase requires item_id uuid"))?;
-            let out = self.erase_episode(auth, space_id, eid, &reason).await?;
-            let mut out_clean = json!({"status": out["status"].clone()});
-            if let Some(cid) = out.get("commit_id") {
-                out_clean["commit_id"] = cid.clone();
+        if target_kind == "episode" {
+            if mode != "erase" {
+                return Err(PersonalError::invalid_params("episode correction only supports mode='erase' (use assertion or source for lineage invalidation)"));
             }
-            return Ok(out_clean);
+            let eid = item_uuid.ok_or_else(|| PersonalError::invalid_params("episode erase requires item_id uuid"))?;
+            return self.erase_episode(auth, space_id, eid, &reason).await;
+        }
+
+        if target_kind == "source" {
+            let mut sel = selector.clone().unwrap_or_else(|| json!({}));
+            if !sel.is_object() {
+                sel = json!({});
+            }
+            if sel.get("source_episode_id").is_none() {
+                if let Some(iu) = item_uuid {
+                    sel["source_episode_id"] = json!(iu.to_string());
+                }
+            }
+            let branch_id_opt = input.get("branch_id").and_then(Value::as_str)
+                .and_then(|s| Uuid::parse_str(s).ok());
+            if mode == "erase" {
+                let eps = self.resolve_source_episode_ids(space_id, sel, None).await?;
+                return self.erase_episodes_with_closure(auth, space_id, branch_id_opt, &eps, &reason).await;
+            }
+            if matches!(mode.as_str(), "invalidate" | "supersede" | "restore") {
+                return self.revoke_source_in_branch_local(auth, space_id, branch_id_opt, sel, &mode, &reason).await;
+            }
+            return Err(PersonalError::invalid_params(format!("unsupported source mode '{mode}'")));
         }
 
         self.db.write(move |conn| {
@@ -727,6 +722,21 @@ impl PersonalEngine {
                         append_branch_event(conn, space_id, branch_id, aid, receipt.local_seq, None, "retracted", receipt.commit_id, &now)?;
                         append_audit(conn, tenant_id, &principal, "assertion.invalidate", Some(space_id), Some("assertion"), Some(&aid_s), "allow")?;
                         return Ok(json!({"status": "applied", "commit_id": receipt.commit_id.to_string()}));
+                    }
+
+                    if mode == "restore" {
+                        let latest_rid_s: Option<String> = conn.query_row(
+                            "SELECT revision_id FROM assertion_revisions WHERE space_id=?1 AND assertion_id=?2 ORDER BY created_at DESC LIMIT 1",
+                            params![space_id.to_string(), aid_s],
+                            |r| r.get(0),
+                        ).ok().flatten();
+                        let latest_rid_s = latest_rid_s.ok_or_else(|| PersonalError::not_found("assertion has no revisions to restore"))?;
+                        let latest_rid = Uuid::parse_str(&latest_rid_s).map_err(|_| PersonalError::internal("bad revision uuid"))?;
+                        let receipt = commit_on_branch(conn, space_id, branch_id, &principal, &agent_id, &reason, &aid_s, None)?;
+                        let now = now_micros();
+                        append_branch_event(conn, space_id, branch_id, aid, receipt.local_seq, Some(latest_rid), "active", receipt.commit_id, &now)?;
+                        append_audit(conn, tenant_id, &principal, "assertion.restore", Some(space_id), Some("assertion"), Some(&aid_s), "allow")?;
+                        return Ok(json!({"status": "applied", "revision_id": latest_rid_s, "commit_id": receipt.commit_id.to_string()}));
                     }
 
                     if mode == "correct" || mode == "supersede" {
@@ -804,10 +814,19 @@ impl PersonalEngine {
                         if exists == 0 {
                             return Err(PersonalError::not_found("procedure not found"));
                         }
+                        let new_status = match mode.as_str() {
+                            "invalidate" | "supersede" => "deprecated",
+                            "erase" => "rejected",
+                            "restore" => "active",
+                            _ => "quarantined",
+                        };
+                        let now = now_micros();
+                        let act_str = memtrace_core::procedure::normalize_procedure_activation(None, "read_only", "trusted_first_party", "active", &principal, &now).to_string();
                         conn.execute(
-                            "UPDATE procedure_versions SET status='deprecated' WHERE space_id=?1 AND (procedure_version_id=?2 OR procedure_id=?2)",
-                            params![space_id.to_string(), pid.to_string()],
+                            "UPDATE procedure_versions SET status=?1, activation_json=CASE WHEN ?1='active' THEN ?2 ELSE activation_json END WHERE space_id=?3 AND (procedure_version_id=?4 OR procedure_id=?4)",
+                            params![new_status, act_str, space_id.to_string(), pid.to_string()],
                         )?;
+                        append_audit(conn, tenant_id, &principal, "procedure.correct", Some(space_id), Some("procedure"), Some(&pid.to_string()), "allow")?;
                         return Ok(json!({"status": "applied"}));
                     }
                     Err(PersonalError::invalid_params("procedure correction requires item_id"))
@@ -1454,6 +1473,24 @@ impl PersonalEngine {
         let revision_id = input.get("revision_id").and_then(Value::as_str).map(str::to_string);
         let job_id = input.get("job_id").and_then(Value::as_str).map(str::to_string);
         let limit = input.get("limit").and_then(Value::as_u64).unwrap_or(20).clamp(1, 200) as i64;
+        if kind == "verify_erasure" {
+            let item_id_opt = input.get("item_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+            let eps: Vec<Uuid> = if let Some(eid) = item_id_opt {
+                vec![eid]
+            } else {
+                let strs: Vec<String> = self.db().read(move |conn| {
+                    let mut st = conn.prepare("SELECT episode_id FROM episodes WHERE space_id=?1 AND erased_at IS NOT NULL ORDER BY erased_at DESC LIMIT ?2")?;
+                    let v = st.query_map(params![space_id.to_string(), limit.clamp(1, 100)], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+                    Ok(v)
+                }).await?;
+                strs.into_iter().filter_map(|s| Uuid::parse_str(&s).ok()).collect()
+            };
+            let mut records = Vec::new();
+            for eid in eps {
+                records.push(self.verify_episode_erasure_local(auth, space_id, eid).await?);
+            }
+            return Ok(json!({"kind": "verify_erasure", "records": records}));
+        }
         let principal = auth.principal_id.clone();
         let scopes: Vec<String> = auth.scopes.iter().map(|s| s.as_str().to_string()).collect();
         let is_read_only_handle = self.db.read_only;

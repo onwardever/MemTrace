@@ -10,6 +10,7 @@ pub mod error;
 pub mod facts;
 pub mod fact_view;
 pub mod llm;
+pub mod memory_control;
 pub mod mount;
 pub mod ops;
 pub mod pool;

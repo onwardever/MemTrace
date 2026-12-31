@@ -382,7 +382,7 @@ engine: &Engine,
 
                     // Observations latest version per observation_id.
                     let obs_rows = sqlx::query(
-                        "SELECT DISTINCT ON (observation_id) observation_id, revision_id, statement, supporting_revision_ids, contradicting_revision_ids, root_episode_ids, root_proof_count, confidence, valid_from, valid_to, status, covered_commit_id, created_at FROM observations WHERE space_id=$1 ORDER BY observation_id, version_seq DESC",
+                        "SELECT DISTINCT ON (o.observation_id) o.observation_id, o.revision_id, o.statement, o.supporting_revision_ids, o.contradicting_revision_ids, o.root_episode_ids, o.root_proof_count, o.confidence, o.valid_from, o.valid_to, o.status, o.covered_commit_id, o.created_at FROM observations o WHERE o.space_id=$1 AND (cardinality(o.root_episode_ids) = 0 OR EXISTS (SELECT 1 FROM episodes e WHERE e.space_id=o.space_id AND e.episode_id = ANY(o.root_episode_ids) AND e.erased_at IS NULL)) ORDER BY o.observation_id, o.version_seq DESC",
                     ).bind(space_id).fetch_all(&mut *conn).await?;
                     for ob in &obs_rows {
                         let sup: Vec<Uuid> = ob.get::<Vec<Uuid>, _>("supporting_revision_ids").into_iter().filter(|r| exported_rev_ids.contains(r)).collect();

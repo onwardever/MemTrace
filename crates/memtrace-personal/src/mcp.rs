@@ -33,7 +33,7 @@ fn tool_meta(name: &str) -> (&'static str, bool, bool, bool) {
         "memtrace_branch" => ("创建分支、查看分支差异、合并、rebase 或补偿回滚(revert)，支持 dry_run（个人轻量子集）。", false, false, false),
         "memtrace_consolidate" => ("触发记忆固化：从情景/反馈提炼候选与去重整理建议（propose 模式只产建议不改主分支）。", false, false, false),
         "memtrace_conflict" => ("查询、审批或解决冲突集与提案（支持 accept_a/accept_b/accept_edit 等裁决）。", false, false, false),
-        "memtrace_inspect" => ("溯源与审计查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance(断言证据含原文)/why_recalled(召回轨迹，可传 pack_id)/history(提交历史)/revisions(断言修订含 object_value)/effective_access/job/rollback_impact，space_id 为必填 UUID（个人版默认 space_id 见 initialize instructions）。", true, false, true),
+        "memtrace_inspect" => ("溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance/why_recalled(可传 pack_id)/history/revisions/effective_access/job/rollback_impact/verify_erasure(传 item_id 为已擦除 episode UUID 验证正文与派生事实无残留；不传则抽查近期已擦除项)，space_id 为必填 UUID（个人版默认 space_id 见 initialize instructions）。", true, false, true),
         "memtrace_transfer" => ("计划并执行 .mtrace 记忆包导出与两阶段导入（upload_url 传 file:// 本地路径或本地绝对路径；导出写盘前自验整包，导入预检不含业务写入、执行需 plan_hash，外部技能默认落 candidate）。", false, false, false),
         _ => ("MemTrace memory tool.", false, true, false),
     }

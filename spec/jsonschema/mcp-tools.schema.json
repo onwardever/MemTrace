@@ -813,7 +813,6 @@
             "assertion",
             "procedure",
             "episode",
-            "conflict",
             "source"
           ]
         },
@@ -891,7 +890,45 @@
         "branch_id": {
           "$ref": "#/$defs/uuid"
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "target_kind": {
+                "const": "episode"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "const": "erase"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "target_kind": {
+                "const": "source"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "invalidate",
+                  "erase",
+                  "restore"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "correctOutput": {
       "type": "object",
@@ -1695,7 +1732,8 @@
             "effective_access",
             "job",
             "revisions",
-            "rollback_impact"
+            "rollback_impact",
+            "verify_erasure"
           ]
         },
         "space_id": {

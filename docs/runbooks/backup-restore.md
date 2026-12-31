@@ -12,7 +12,7 @@
 2. **空间/智能体级恢复（单空间误删、跨集群迁移）**
    - 使用 `.mtrace` 签名包：`memtrace transfer export --space-id <UUID> --out backup.mtrace --signing-key-file keys/ed25519-private.pem`。
    - 跨集群/异构恢复时导入默认创建新空间（`conflict_policy: into_new_space`），不覆盖现存空间。
-   - 导入后导入技能默认全部降为 `candidate`，须管理员通过 `memtrace_conflict` `approve` 或 `set_procedure_status` 显式晋升。
+   - 导入后程序技能绝不直接落 `active`：`active` 等中间态技能落 `candidate` 待 `memtrace_conflict` `approve` 显式晋升；源 `quarantined`/`rejected`/`deprecated` 保留原状态；派生来源含已擦除/缺失 Episode 的技能落 `quarantined` 不可直接晋升。
    - 恢复后验证：`memtrace doctor`、抽检 `memtrace_recall`、核对导出 `manifest.files` 哈希与签名 `key_id` 信任钉扎。
 
 ## 密钥与加密

@@ -40,7 +40,7 @@
 3. ID 重映射与幂等：
    - 导入到 `new_space` 或 `into_new_branch` 时默认生成新的目标 `space_id`/分支 ID（DR 原地恢复除外），避免与既有空间主键冲突。
    - 目标库持久化 `origin_identity_map(tenant_id, origin_namespace, source_space_id, source_id -> target_id)`；同一来源逻辑 ID 在后续增量包、重叠边界记录或崩溃重放中**复用同一 `target_id`**，不会因为重新导入生成重复逻辑实体/事实。
-4. 跨信任域技能导入安全：非用户显式 pin/批准的导入技能默认落 `candidate`（即使源端在另一实例是 active），保留来源状态元数据供审查；不会把别人机器上的 active 外部指令直接变成目标实例的 active 策略。
+4. 跨信任域技能导入安全：非用户显式 pin/批准的导入技能不落 `active`（源为 `active` 时落 `candidate` 待审批）；但**源为 `quarantined`/`rejected`/`deprecated` 时保留原状态**（不得洗成 `candidate`），且派生来源 Episode 在目标库含已擦除墓碑或缺失的技能强制落 `quarantined`（`imported_procedure_status` 统一裁决，保留来源状态元数据供审查）。
 5. **原子 staging 可见性（已用真库证明）**：
    - 记录先分批写入不可变表（`episodes` / `assertion_revisions`）并带 `import_batch_id`，但**不插入 `branch_assertion_events` 可见性事件**。查询只通过 `memtrace_visible_assertions`（按分支事件解析）读取，因此即使 staging 事务已提交，读者也完全看不到未发布数据。
    - 所有批次完成且向量/索引准备达到声明水位后，在一个目标分片本地事务内：验证批次完整、`plan_hash` 与目标分支 `head_local_seq` CAS 未变 → 插入全部目标分支事件（共享该导入 commit 的 `event_seq`）→ 更新 `import_batches.state='published'` 与分支 `head_local_seq` → 写 `change_log` 与审计 → COMMIT。

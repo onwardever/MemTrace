@@ -1621,9 +1621,23 @@ fn import_apply_in_tx(
             .map(|s| map_u(&id_map, s)).collect();
         let vseq = r["version_seq"].as_i64().unwrap_or(1).max(1);
 
+        let live_drv_ep: i64 = if drv_ep.is_empty() {
+            0
+        } else {
+            let drv_json = serde_json::to_string(&drv_ep).unwrap_or_else(|_| "[]".into());
+            conn.query_row(
+                "SELECT COUNT(*) FROM episodes WHERE space_id=?1 AND erased_at IS NULL AND episode_id IN (SELECT value FROM json_each(?2))",
+                params![target_space_id.to_string(), drv_json], |r| r.get(0),
+            )?
+        };
+        let import_status = memtrace_core::erasure::imported_procedure_status(
+            r["status"].as_str().unwrap_or("candidate"),
+            !drv_ep.is_empty() && live_drv_ep < drv_ep.len() as i64,
+        );
+        let act_opt: Option<String> = if import_status == "candidate" { Some(act.to_string()) } else { None };
         let n = conn.execute(
             "INSERT INTO procedure_versions(procedure_version_id, procedure_id, space_id, version_seq, name, display_description, kind, status, risk_tier, origin_trust_tier, target_role, scope_json, rule_json, workflow_json, skill_manifest_json, stats_json, derived_from_revision_ids_json, derived_from_episode_ids_json, created_by, activation_json, valid_from, valid_to, created_at) \
-             VALUES(?1,?2,?3,?4,?5,?6,?7,'candidate',?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,'local:owner',?18,?19,?20,?21) ON CONFLICT(procedure_version_id) DO NOTHING",
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?22,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,'local:owner',?18,?19,?20,?21) ON CONFLICT(procedure_version_id) DO NOTHING",
             params![
                 pvid_t, pid_t, target_space_id.to_string(), vseq, name, desc, r["kind"].as_str().unwrap_or("rule"),
                 r["risk_tier"].as_str().unwrap_or("read_only"), r["origin_trust_tier"].as_str().unwrap_or("external_untrusted"),
@@ -1633,12 +1647,14 @@ fn import_apply_in_tx(
                 sm_json, normalize_stats_json(&r["stats"]).to_string(),
                 serde_json::to_string(&drv_rev).unwrap_or_else(|_| "[]".into()),
                 serde_json::to_string(&drv_ep).unwrap_or_else(|_| "[]".into()),
-                act.to_string(), valid_from, valid_to, created_at,
+                act_opt, valid_from, valid_to, created_at, import_status,
             ],
         )?;
         if n > 0 {
             bump_count(&mut inserted_counts, "procedure_versions");
-            skills_candidate_count += 1;
+            if import_status == "candidate" {
+                skills_candidate_count += 1;
+            }
             upsert_search_doc(conn, "procedure", &pvid_t, &name, &desc)?;
             let entry = proc_parent_seen.entry(pid_t.clone()).or_insert((name.clone(), 0, pvid_t.clone()));
             if vseq >= entry.1 {

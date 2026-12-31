@@ -784,7 +784,7 @@ Box::pin(async move {
     let res = (async {
         let conn: &mut sqlx::PgConnection = &mut tx;
 
-                        sqlx::query("SELECT profile_id, subject_key, content_json FROM profile_pages WHERE space_id=$1 ORDER BY updated_at DESC LIMIT 10")
+                        sqlx::query("SELECT profile_id, subject_key, content_json FROM profile_pages WHERE space_id=$1 AND (COALESCE(jsonb_array_length(content_json->'explicit_facts'), 0) + COALESCE(jsonb_array_length(content_json->'implicit_traits'), 0)) > 0 ORDER BY updated_at DESC LIMIT 10")
                             .bind(sid).fetch_all(&mut *conn).await.map_err(StoreError::from)
                     
     }).await;

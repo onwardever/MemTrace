@@ -55,6 +55,7 @@
 解释架构为什么这样设计、核心模型与关键取舍：
 
 - **完整架构设计文档**：[`architecture/memtrace-design.md`](architecture/memtrace-design.md)（16 章：竞品与存储底座调研、Rust 评估、数据模型、双时态与分支、写入/固化/冲突/技能演化、检索与 ContextPack、MCP 与挂载、`.mtrace` 规范、安全与投毒防御、部署 HA 与 SLO、路线图、一手参考清单）。
+- **记忆演化前沿提案 A–H 实施跟踪**：[`architecture/memory-evolution-2026-plan.md`](architecture/memory-evolution-2026-plan.md)（D1–D5 选型决定、派生谱系擦除/渐进式披露/策略经验/前瞻承诺/VMG 治理与评测升级的分阶段实施状态）。
 - **核心设计决策与 Rust 选型原则**：[`architecture/design-decisions.md`](architecture/design-decisions.md)（8 项已确认决策、为什么用 Rust 写引擎而不自研存储内核、三条架构硬不变量）。
 
 架构决策记录（ADR，每篇含背景、决策、备选否决理由与后果）：

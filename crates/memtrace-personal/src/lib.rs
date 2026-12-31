@@ -16,6 +16,7 @@ pub mod error;
 pub mod http_api;
 pub mod jobs;
 pub mod maintenance;
+pub mod memory_control;
 pub mod mcp;
 pub mod papi;
 pub mod papi_ops;

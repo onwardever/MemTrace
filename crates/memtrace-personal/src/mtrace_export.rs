@@ -1149,7 +1149,7 @@ fn build_export_rows(
     {
         let mut stmt = conn.prepare(
             "SELECT observation_id, revision_id, statement, supporting_revision_ids_json, contradicting_revision_ids_json, root_episode_ids_json, confidence, valid_from, valid_to, status, covered_commit_id, created_at \
-             FROM (SELECT o.*, ROW_NUMBER() OVER (PARTITION BY observation_id ORDER BY version_seq DESC) AS rn FROM observations o WHERE space_id=?1) WHERE rn=1 ORDER BY observation_id",
+             FROM (SELECT o.*, ROW_NUMBER() OVER (PARTITION BY observation_id ORDER BY version_seq DESC) AS rn FROM observations o WHERE o.space_id=?1) sub WHERE sub.rn=1 AND (json_array_length(sub.root_episode_ids_json)=0 OR EXISTS (SELECT 1 FROM json_each(sub.root_episode_ids_json) j WHERE EXISTS (SELECT 1 FROM episodes e WHERE e.space_id=?1 AND e.episode_id=j.value AND e.erased_at IS NULL))) ORDER BY sub.observation_id",
         )?;
         let mut rows = stmt.query(params![sid_s])?;
         while let Some(r) = rows.next()? {

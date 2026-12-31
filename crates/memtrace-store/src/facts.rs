@@ -1043,37 +1043,17 @@ async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key
         if target_kind == "episode" && mode == "erase" {
             let item_id = input.get("item_id").and_then(Value::as_str).ok_or_else(|| StoreError::invalid_params("item_id required for episode erase"))?;
             let ep_id = Uuid::parse_str(item_id).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
-            let out = self.store.run_space_tx(space_id, auth, |mut tx| {
-
-                
-Box::pin(async move {
-    let res = (async {
-        let conn: &mut sqlx::PgConnection = &mut tx;
-
-                    let erased: bool = sqlx::query_scalar("SELECT memtrace_erase_episode($1, $2)")
-                        .bind(space_id).bind(ep_id).fetch_one(&mut *conn).await?;
-                    if !erased {
-                        return Err(StoreError::not_found("episode not found or already erased"));
-                    }
-                    let commit = commit_batch(&mut *conn, space_id, branch_id, &auth.principal_id, &auth.agent_id, "erase episode", &format!("erase:{ep_id}"), None, "episode.erase", &json!({"episode_id": ep_id}), &[]).await?;
-                    append_audit(&mut *conn, "correct.erase_episode", Some(space_id), "episode", &ep_id.to_string(), "applied", &json!({"reason": input.get("reason")})).await?;
-                    Ok(json!({"status": "applied", "commit_id": commit.commit_id}))
-                
-    }).await;
-    (tx, res)
-})
-}).await?;
-            let admin_pool = self.store.resolve_space_admin_pool(space_id).await?;
-            sqlx::query("DELETE FROM embeddings_mp_default WHERE tenant_id=$1 AND space_id=$2 AND source_item_id=$3")
-                .bind(auth.tenant_id).bind(space_id).bind(ep_id)
-                .execute(&admin_pool).await?;
-            sqlx::query("UPDATE spaces SET acl_epoch=acl_epoch+1 WHERE tenant_id=$1 AND space_id=$2")
-                .bind(auth.tenant_id).bind(space_id)
-                .execute(&admin_pool).await?;
-            return Ok(out);
+            let out = self.erase_episodes_with_closure(auth, space_id, branch_id, &[ep_id]).await?;
+            return Ok(json!({"status": "applied", "commit_id": out.commit_id}));
         }
 
         if target_kind == "source" {
+            if mode == "erase" {
+                let selector = input.get("selector").cloned().unwrap_or_else(|| json!({}));
+                let ep_ids = self.resolve_source_selector_episodes(auth, space_id, &selector).await?;
+                let out = self.erase_episodes_with_closure(auth, space_id, branch_id, &ep_ids).await?;
+                return Ok(json!({"status": "applied", "commit_id": out.commit_id}));
+            }
             let selector = input.get("selector").cloned().unwrap_or(json!({}));
             let out = self.revoke_source_in_branch(auth, space_id, branch_id, &selector, &mode).await?;
             return Ok(out);
@@ -1099,8 +1079,14 @@ Box::pin(async move {
     let res = (async {
         let conn: &mut sqlx::PgConnection = &mut tx;
 
-                    let n = sqlx::query("UPDATE procedure_versions SET status=$3 WHERE space_id=$1 AND (procedure_version_id=$2 OR procedure_id=$2)")
-                        .bind(space_id).bind(item_id).bind(new_status).execute(&mut *conn).await?;
+                    let act_json = json!({
+                        "mode": "user_approval",
+                        "approved_by": auth.principal_id,
+                        "approved_at": Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                        "explicit_risk_review": true,
+                    });
+                    let n = sqlx::query("UPDATE procedure_versions SET status=$3, activation = CASE WHEN $3='active' THEN $4 ELSE activation END WHERE space_id=$1 AND (procedure_version_id=$2 OR procedure_id=$2)")
+                        .bind(space_id).bind(item_id).bind(new_status).bind(&act_json).execute(&mut *conn).await?;
                     if n.rows_affected() == 0 {
                         return Err(StoreError::not_found("procedure version not found"));
                     }
@@ -1288,6 +1274,12 @@ Box::pin(async move {
                 .bind(space_id).bind(&ep_ids).execute(&mut *conn).await?;
 
                 let commit = commit_batch(&mut *conn, space_id, branch_id, &auth.principal_id, &auth.agent_id, "revoke source lineage", &format!("src:{}", Uuid::now_v7()), None, "source.invalidate", &json!({"episode_ids": ep_ids, "affected_revisions": rev_ids.len()}), &events).await?;
+                let _recomputed_profiles = crate::memory_control::run_profile_cleanup_in_tx(&mut *conn, space_id, Some(branch_id), &rev_ids).await?;
+                if !is_restore {
+                    let mut target_strings: std::collections::HashSet<String> = ep_ids.iter().map(ToString::to_string).collect();
+                    for r in &rev_ids { target_strings.insert(r.to_string()); }
+                    let _rejected = crate::memory_control::reject_stale_proposals_in_tx(&mut *conn, space_id, &target_strings).await?;
+                }
                 append_audit(&mut *conn, "correct.source", Some(space_id), "episode_source", &format!("{} eps", ep_ids.len()), "applied", selector).await?;
                 let mut o = json!({"status": "applied", "commit_id": commit.commit_id});
                 if let Some(fr) = first_rev {

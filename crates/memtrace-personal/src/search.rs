@@ -105,6 +105,29 @@ fn in_placeholders(n: usize) -> String {
 
 /// Batch visibility resolver for specific candidate revision_ids.
 /// Uses the exact same state / valid_during semantics as `load_valid_facts_for_space`.
+pub(crate) fn fully_erased_supported_revision_ids(
+    conn: &Connection,
+    space_id: Uuid,
+    candidate_revision_ids: &[String],
+) -> LocalResult<HashSet<String>> {
+    let mut out = HashSet::new();
+    if candidate_revision_ids.is_empty() {
+        return Ok(out);
+    }
+    let ids_json = serde_json::to_string(candidate_revision_ids)
+        .map_err(|e| PersonalError::internal(format!("json encode failed: {e}")))?;
+    let mut stmt = conn.prepare(
+        "SELECT j.value FROM json_each(?1) j \
+         WHERE EXISTS (SELECT 1 FROM evidence_links el WHERE el.space_id=?2 AND el.revision_id=j.value AND el.role='supports') \
+         AND NOT EXISTS (SELECT 1 FROM evidence_links el JOIN episodes e ON e.space_id=el.space_id AND e.episode_id=el.episode_id \
+                         WHERE el.space_id=?2 AND el.revision_id=j.value AND el.role='supports' AND e.erased_at IS NULL)",
+    )?;
+    for s in stmt.query_map(params![ids_json, space_id.to_string()], |r| r.get::<_, String>(0))?.flatten() {
+        out.insert(s);
+    }
+    Ok(out)
+}
+
 fn load_valid_facts_by_ids(
     conn: &Connection,
     space_id: Uuid,
@@ -185,6 +208,9 @@ fn load_valid_facts_by_ids(
             out.insert(key, f);
         }
     }
+    let keys: Vec<String> = out.keys().cloned().collect();
+    let drop_ids = fully_erased_supported_revision_ids(conn, space_id, &keys)?;
+    out.retain(|k, _| !drop_ids.contains(k));
     Ok(out)
 }
 
@@ -226,7 +252,7 @@ fn load_valid_episodes_by_ids(
     Ok(out)
 }
 
-fn valid_fact_revision_ids(
+pub(crate) fn valid_fact_revision_ids(
     conn: &Connection,
     space_id: Uuid,
     branch_id: Uuid,
@@ -292,6 +318,9 @@ fn valid_fact_revision_ids(
     for rid in chosen.into_values() {
         if req_rids.contains(&rid) { out.insert(rid); }
     }
+    let cand_keys: Vec<String> = out.iter().cloned().collect();
+    let drop_ids = fully_erased_supported_revision_ids(conn, space_id, &cand_keys)?;
+    out.retain(|k| !drop_ids.contains(k));
     Ok(out)
 }
 
@@ -874,6 +903,9 @@ fn load_valid_facts_for_space(
 
     let mut out: Vec<FactRow> = chosen.into_values().map(|(_, f)| f).collect();
     out.sort_by_key(|f| f.revision_id);
+    let cand_keys: Vec<String> = out.iter().map(|f| f.revision_id.to_string()).collect();
+    let drop_ids = fully_erased_supported_revision_ids(conn, space_id, &cand_keys)?;
+    out.retain(|f| !drop_ids.contains(&f.revision_id.to_string()));
     Ok(out)
 }
 

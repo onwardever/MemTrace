@@ -982,12 +982,28 @@ let vec_mode_in = vec_mode.clone();
                         let skill_manifest = r.get("skill_files").and_then(Value::as_array).map(|arr| {
                             json!({"files": arr, "compatibility": r.get("compatibility").cloned().unwrap_or(json!("agent-skills-v1"))})
                         });
+                        let derived_rev_ids: Vec<Uuid> = r.get("derived_from_revision_ids").and_then(Value::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_str).filter_map(|s| Uuid::parse_str(s).ok()).filter_map(|u| id_map.get(&u).copied()).collect())
+                            .unwrap_or_default();
+                        let derived_ep_ids: Vec<Uuid> = r.get("derived_from_episode_ids").and_then(Value::as_array)
+                            .map(|a| a.iter().filter_map(Value::as_str).filter_map(|s| Uuid::parse_str(s).ok()).filter_map(|u| id_map.get(&u).copied()).collect())
+                            .unwrap_or_default();
+                        let live_drv_ep: i64 = if derived_ep_ids.is_empty() {
+                            0
+                        } else {
+                            sqlx::query_scalar("SELECT COUNT(*) FROM episodes WHERE space_id=$1 AND erased_at IS NULL AND episode_id = ANY($2::uuid[])")
+                                .bind(target_space_id).bind(&derived_ep_ids).fetch_one(&mut *conn).await?
+                        };
+                        let import_status = memtrace_core::erasure::imported_procedure_status(
+                            r["status"].as_str().unwrap_or("candidate"),
+                            !derived_ep_ids.is_empty() && live_drv_ep < derived_ep_ids.len() as i64,
+                        );
                         let spec = ProcVersionSpec {
                             procedure_id: mapped_pid,
                             name: r["name"].as_str().unwrap_or("imported-skill").to_string(),
                             display_description: r["display_description"].as_str().unwrap_or("Imported procedure (candidate)").to_string(),
                             kind: r["kind"].as_str().unwrap_or("rule").to_string(),
-                            status: "candidate".into(),
+                            status: import_status.to_string(),
                             risk_tier: r["risk_tier"].as_str().unwrap_or("read_only").to_string(),
                             origin_trust_tier: r["origin_trust_tier"].as_str().unwrap_or("external_untrusted").to_string(),
                             target_role: r["target_role"].as_str().unwrap_or("any").to_string(),
@@ -995,12 +1011,8 @@ let vec_mode_in = vec_mode.clone();
                             rule: r.get("rule").cloned().filter(|v| !v.is_null()),
                             workflow: r.get("workflow").cloned().filter(|v| !v.is_null()),
                             skill_manifest,
-                            derived_from_revision_ids: r.get("derived_from_revision_ids").and_then(Value::as_array)
-                                .map(|a| a.iter().filter_map(Value::as_str).filter_map(|s| Uuid::parse_str(s).ok()).filter_map(|u| id_map.get(&u).copied()).collect())
-                                .unwrap_or_default(),
-                            derived_from_episode_ids: r.get("derived_from_episode_ids").and_then(Value::as_array)
-                                .map(|a| a.iter().filter_map(Value::as_str).filter_map(|s| Uuid::parse_str(s).ok()).filter_map(|u| id_map.get(&u).copied()).collect())
-                                .unwrap_or_default(),
+                            derived_from_revision_ids: derived_rev_ids,
+                            derived_from_episode_ids: derived_ep_ids,
                             activation: None,
                             valid_from: vd_from.unwrap_or_else(Utc::now),
                             valid_to: vd_to,

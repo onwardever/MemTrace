@@ -34,6 +34,7 @@
      - `state_changing` active 要求 `activation.mode ∈ {user_approval, verified_canary}`；
      - `external_comm` 或 `privileged` active 要求 `mode='user_approval'` 且 `explicit_risk_review=true`；
      - `origin_trust_tier='external_untrusted'` 即使想 active 也强制 `mode='user_approval'` 且 `explicit_risk_review=true`（同时在产品/导入策略中默认跨信任域技能导入先落 `candidate`；OWASP 审批界面须展示原始动作 diff）。
+   - **`.mtrace` 导入技能状态防洗白规则**（统一由 `memtrace_core::erasure::imported_procedure_status` 在 Server 与个人版执行）：导入技能绝不直接落 `active`；源状态为 `quarantined`/`rejected`/`deprecated` 时**保留原状态**（绝不把隔离/拒绝/废弃洗成可审批 `candidate`）；源为 `candidate`/`validating`/`shadow`/`active` 时落 `candidate`；凡声明了非空 `derived_from_episode_ids` 而映射后在目标库中并非全部为未擦除存活 Episode 的技能，强制落 `quarantined`（提案晋升/激活路径不接受 `quarantined`）。
    - 技能包通过普通 MCP 工具与官方 Skills 扩展双通道分发；Skills 清单要求完整文件 SHA-256 与字节数，URI 固定不可变版本（内容变更生成新 URI，符合规范“manifest 变化撤销旧审批”）。
    - 效用反馈按 `(procedure_version_id, task_run_id)` 去重（PG 唯一约束 + 契约测试），防止同一任务反复自评刷票；效用用 Beta 后验/Wilson 下界与探索项，曝光计数不直接当效用。降权/废弃不删历史修订。
 

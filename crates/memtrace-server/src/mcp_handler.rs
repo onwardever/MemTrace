@@ -58,7 +58,7 @@ fn tool_meta(name: &str) -> (&'static str, bool, bool, bool) {
         "memtrace_branch" => ("创建分支、查看分支差异、三方合并、rebase 或补偿回滚(revert)，支持 dry_run。", false, false, false),
         "memtrace_consolidate" => ("触发记忆固化：从情景/反馈提炼语义与程序性候选、画像页与技能巩固提案。", false, false, false),
         "memtrace_conflict" => ("查询、审批或解决冲突集与提案（scope/authority/confidence 分级冲突消解）。", false, false, false),
-        "memtrace_inspect" => ("溯源与审计查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance(断言证据含原文)/why_recalled(召回轨迹，可传 pack_id)/history(提交历史)/revisions(断言修订含 object_value)/effective_access/job/rollback_impact，space_id 为必填 UUID。", true, false, true),
+        "memtrace_inspect" => ("溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance/why_recalled(可传 pack_id)/history/revisions/effective_access/job/rollback_impact/verify_erasure(传 item_id 为已擦除 episode UUID 验证正文与派生事实无残留；不传则抽查近期已擦除项)，space_id 为必填 UUID。", true, false, true),
         "memtrace_transfer" => ("计划并执行 .mtrace 记忆包导入（两阶段 ImportPlan、签名信任门、原子发布、向量复用/重嵌）。", false, false, false),
         _ => ("MemTrace memory tool.", false, true, false),
     }

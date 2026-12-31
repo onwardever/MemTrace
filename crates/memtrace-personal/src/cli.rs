@@ -144,6 +144,8 @@ pub enum Commands {
     Doctor {
         #[arg(long = "restore-check")]
         restore_check: Option<PathBuf>,
+        #[arg(long = "verify-erasure")]
+        verify_erasure: Option<String>,
     },
     /// Mint and print a one-time browser pairing URL (JSON) from a running local serve instance.
     AuthUrl,
@@ -427,7 +429,17 @@ where
             write_stdout_json(&summary)?;
             if !ok { std::process::exit(1); }
         }
-        Commands::Doctor { restore_check } => {
+        Commands::Doctor { restore_check, verify_erasure } => {
+            if let Some(ep_s) = verify_erasure {
+                let ep_id = uuid::Uuid::parse_str(&ep_s).map_err(|_| anyhow::anyhow!("--verify-erasure requires a valid episode UUID"))?;
+                let engine = PersonalEngine::open(&root, true).await?;
+                let auth = PersonalAuth::local_owner(engine.tenant_id(), true)?;
+                let rep = engine.verify_episode_erasure_local(&auth, engine.default_space_id(), ep_id).await?;
+                let ok = rep["ok"].as_bool().unwrap_or(false);
+                write_stdout_json(&rep)?;
+                if !ok { std::process::exit(1); }
+                return Ok(());
+            }
             if let Some(bp) = restore_check {
                 let rep = tokio::task::spawn_blocking(move || crate::backup::restore_check_sync(&bp)).await??;
                 let ok = rep["ok"].as_bool().unwrap_or(false);

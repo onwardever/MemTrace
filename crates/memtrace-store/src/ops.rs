@@ -647,6 +647,14 @@ Box::pin(async move {
                 commit_batch(conn, space_id, tb, &auth.principal_id, &auth.agent_id, "approved branch merge", &proposal_id.to_string(), None, "branch.merge.approved", &json!({"proposal_id": proposal_id}), &events).await?;
             }
             "observation" => {
+                let root_eps: Vec<Uuid> = serde_json::from_value(payload["root_episode_ids"].clone()).unwrap_or_default();
+                if !root_eps.is_empty() {
+                    let erased_roots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM episodes WHERE space_id=$1 AND episode_id = ANY($2::uuid[]) AND erased_at IS NOT NULL")
+                        .bind(space_id).bind(&root_eps).fetch_one(&mut *conn).await?;
+                    if erased_roots > 0 {
+                        return Err(StoreError::version_conflict("observation proposal cites erased source episodes; proposal left pending and not applied"));
+                    }
+                }
                 let o = &payload;
                 let head_cid = match o["covered_commit_id"].as_str().and_then(|s| Uuid::parse_str(s).ok()).filter(|u| !u.is_nil()) {
                     Some(c) => c,
@@ -657,6 +665,17 @@ Box::pin(async move {
                 out_item["observation_id"] = json!(oid);
             }
             "profile_page" => {
+                let ev_ids: Vec<Uuid> = serde_json::from_value(payload["evidence_revision_ids"].clone()).unwrap_or_default();
+                if !ev_ids.is_empty() {
+                    let unsupported: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM unnest($2::uuid[]) rid WHERE EXISTS (SELECT 1 FROM evidence_links el WHERE el.space_id=$1 AND el.revision_id=rid AND el.role='supports') \
+                         AND NOT EXISTS (SELECT 1 FROM evidence_links el JOIN episodes e ON e.space_id=el.space_id AND e.episode_id=el.episode_id WHERE el.space_id=$1 AND el.revision_id=rid AND el.role='supports' AND e.erased_at IS NULL)",
+                    )
+                    .bind(space_id).bind(&ev_ids).fetch_one(&mut *conn).await?;
+                    if unsupported > 0 {
+                        return Err(StoreError::version_conflict("profile_page proposal cites erased evidence; proposal left pending and not applied"));
+                    }
+                }
                 upsert_profile_page_in_tx(conn, space_id, &payload).await?;
             }
             "promote_procedure" => {
@@ -1049,6 +1068,18 @@ Box::pin(async move {
     (tx, res)
 })
 }).await?
+            }
+            "verify_erasure" => {
+                let ep_opt = input.get("item_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok());
+                let target_ids = match ep_opt {
+                    Some(eid) => vec![eid],
+                    None => self.list_recent_erased_episode_ids(auth, space_id, limit.clamp(1, 100)).await?,
+                };
+                let mut out = Vec::new();
+                for eid in target_ids {
+                    out.push(self.verify_episode_erasure(auth, space_id, eid).await?);
+                }
+                out
             }
             _ => return Err(StoreError::invalid_params(format!("unsupported inspect kind '{kind}'"))),
         };

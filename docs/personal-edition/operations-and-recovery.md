@@ -25,6 +25,11 @@
 
 单文件便携版 `memtrace-personal`（Linux/macOS 发行包为 `.tar.gz`，解压出带 `0755` 权限的 `memtrace-personal`；Windows 为 `.exe`）不带任何子命令直接运行时，默认等价于 `serve`（监听 `127.0.0.1:8766` 并自动打开浏览器配对页面），不会在打印用法后一闪退出；显式传入 `mcp --stdio` 等子命令时行为不变。
 
+### 1.3 个人版隐私擦除与来源撤回的区别
+- `memtrace_correct` 传 `target_kind="episode", mode="erase"`（需要 `memory:erase` scope）是**跨分支全局隐私擦除**：除源 Episode 置墓碑外，还在同一 SQLite 事务内撤回所有“支撑证据已全部被擦除”的派生断言（所有分支与 `as_of` 回放均不可见）、将派生自该 Episode 的技能置为 `deprecated/quarantined`、清理全文索引与向量行。`target_kind="source", mode="erase"` 支持按 `selector` 批量擦除来源。
+- `target_kind="source", mode="invalidate"`（及 `restore`）是**分支内业务谱系撤回**：源 Episode 正文保留，`as_of` 历史回放仍可看到旧状态。
+- 验证是否擦除干净：调 `memtrace_inspect` `kind="verify_erasure"`（传 `item_id` 为 Episode UUID，或在个人版 CLI 用 `doctor --verify-erasure <UUID>`），返回 `ok=true` 且正文/FTS/向量/派生断言/派生技能均无残留。逻辑擦除对所有查询与导出有效，但已落盘的历史 WAL 页或旧备份文件中的物理字节需随 checkpoint/备份轮换覆盖，详见团队版 `runbooks/incident-erasure-audit.md` 的物理边界说明。
+
 ### 1.2 数据目录内文件与目录构成
 
 | 文件 / 目录 | 作用与注意事项 |
