@@ -323,6 +323,28 @@ pub async fn write_fact_in_tx(
         }
     }
 
+    {
+        let mut ex_rev_ids: Vec<String> = existing.iter().map(|f| f.revision_id.to_string()).collect();
+        ex_rev_ids.sort();
+        let auto_state = json!({
+            "kind": "auto_policy_input",
+            "predicate_id": spec.predicate_id.clone(),
+            "subject_entity_id": spec.subject_entity_id.to_string(),
+            "incoming": incoming_json,
+            "existing_revision_ids": ex_rev_ids,
+            "conflict_policy": conflict_policy,
+            "policy_version": memtrace_core::adjudication::CONFLICT_POLICY_VERSION,
+        });
+        let auto_ish = memtrace_core::adjudication::canonical_hash(&auto_state);
+        let auto_verdict = json!({
+            "action": format!("{:?}", resolution.action),
+            "reason_code": resolution.reason_code.clone(),
+            "incoming_status": resolution.incoming_status.clone(),
+            "supersede_assertion_ids": resolution.supersede_assertion_ids.clone(),
+        });
+        crate::adjudication::record_auto_policy_tx(&mut *conn, space_id, &incoming_aid.to_string(), &auto_ish, &auto_verdict, &auth.principal_id).await?;
+    }
+
     if resolution.action == ConflictAction::MergeEvidenceDuplicate && !existing.is_empty() {
         let ex = &existing[0];
         insert_evidence_link(&mut *conn, space_id, ex.revision_id, evidence).await?;

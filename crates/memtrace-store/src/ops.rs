@@ -449,23 +449,35 @@ Box::pin(async move {
                 };
                 let mut conflicts = Vec::new();
                 for sid in space_ids {
-                    let rows = self.store.run_space_tx(sid, auth, |mut tx| {
+                    let items: Vec<Value> = self.store.run_space_tx(sid, auth, |mut tx| {
 Box::pin(async move {
-    let res = sqlx::query("SELECT conflict_id, status, policy_reason_code, resolution_note FROM conflict_sets WHERE space_id=$1 ORDER BY created_at DESC LIMIT 100")
-        .bind(sid).fetch_all(&mut *tx).await.map_err(StoreError::from);
+    let res = (async {
+        let conn: &mut sqlx::PgConnection = &mut tx;
+        let rows = sqlx::query("SELECT conflict_id, status, policy_reason_code, resolution_note FROM conflict_sets WHERE space_id=$1 ORDER BY created_at DESC LIMIT 100")
+            .bind(sid).fetch_all(&mut *conn).await?;
+        let mut out = Vec::new();
+        for r in rows {
+            let cid_r: Uuid = r.get("conflict_id");
+            let st_r: String = r.get("status");
+            let ish = crate::adjudication::conflict_state_hash_tx(&mut *conn, sid, cid_r, &st_r).await?;
+            let mut o = json!({
+                "conflict_id": cid_r,
+                "status": st_r,
+                "space_id": sid,
+                "policy_reason_code": r.get::<String, _>("policy_reason_code"),
+                "input_state_hash": ish,
+            });
+            if let Some(rn) = r.try_get::<Option<String>, _>("resolution_note")? {
+                o["resolution_note"] = json!(rn);
+            }
+            out.push(o);
+        }
+        Ok(out)
+    }).await;
     (tx, res)
 })
 }).await?;
-                    for r in rows {
-                        let mut o = json!({
-                            "conflict_id": r.get::<Uuid, _>("conflict_id"),
-                            "status": r.get::<String, _>("status"),
-                            "space_id": sid,
-                            "policy_reason_code": r.get::<String, _>("policy_reason_code"),
-                        });
-                        if let Some(rn) = r.try_get::<Option<String>, _>("resolution_note")? {
-                            o["resolution_note"] = json!(rn);
-                        }
+                    for o in items {
                         conflicts.push(o);
                     }
                 }
@@ -517,6 +529,9 @@ Box::pin(async move {
                                 if let Some(rn) = row.try_get::<Option<String>, _>("resolution_note")? {
                                     o["resolution_note"] = json!(rn);
                                 }
+                                let st_row: String = row.get("status");
+                                let cid_row: Uuid = row.get("conflict_id");
+                                o["input_state_hash"] = json!(crate::adjudication::conflict_state_hash_tx(&mut *conn, sid, cid_row, &st_row).await?);
                                 out.push(o);
                             }
                             Ok(out)
@@ -809,6 +824,18 @@ Box::pin(async move {
         let branch_id = self.default_branch_of(sid).await?;
         let rationale = input.get("rationale").and_then(Value::as_str).unwrap_or("resolved via memtrace_conflict").to_string();
         let edited = input.get("edited_content").and_then(Value::as_str).map(str::to_string);
+        let chosen_rev_in = input.get("chosen_revision_id").and_then(Value::as_str).map(str::to_string);
+        let req_hash = memtrace_core::adjudication::resolution_request_hash(
+            &sid.to_string(), &cid.to_string(), &resolution,
+            chosen_rev_in.as_deref(), edited.as_deref(),
+        );
+        let idem_opt: Option<String> = input.get("idempotency_key").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+        let idem_present = idem_opt.is_some();
+        let adjudication_key = match &idem_opt {
+            Some(k) => format!("key:{k}"),
+            None => format!("conflict:{cid}"),
+        };
+        let expected_hash: Option<String> = input.get("expected_input_state_hash").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
 
         self.store.run_space_tx(sid, auth, |mut tx| {
 
@@ -821,8 +848,30 @@ Box::pin(async move {
                     .bind(sid).bind(cid).fetch_optional(&mut *conn).await?
                     .ok_or_else(|| StoreError::not_found("conflict set not found"))?;
                 let cur_status: String = cset.try_get("status")?;
+                let existing_adj = sqlx::query(
+                    "SELECT input_state_hash, request_hash, verdict FROM adjudications WHERE space_id=$1 AND adjudication_key=$2",
+                ).bind(sid).bind(&adjudication_key).fetch_optional(&mut *conn).await?;
+                if let Some(er) = existing_adj {
+                    let stored_rh: String = er.try_get("request_hash")?;
+                    if stored_rh == req_hash {
+                        let mut v: Value = er.try_get("verdict")?;
+                        if let Some(first) = v.get_mut("conflicts").and_then(Value::as_array_mut).and_then(|a| a.first_mut()).and_then(Value::as_object_mut) {
+                            first.insert("replayed".into(), Value::Bool(true));
+                        }
+                        return Ok(v);
+                    }
+                    if idem_present {
+                        return Err(StoreError::business("MTX-IDEMPOTENCY-KEY-REUSED", "idempotency_key already used for a different conflict resolution decision"));
+                    }
+                }
                 if cur_status != "open" {
                     return Ok(json!({"conflicts": [{"conflict_id": cid, "status": cur_status}], "resolved": cur_status == "resolved"}));
+                }
+                let current_ish = crate::adjudication::conflict_state_hash_tx(&mut *conn, sid, cid, &cur_status).await?;
+                if let Some(want) = &expected_hash {
+                    if want != &current_ish {
+                        return Err(StoreError::business("MTX-ADJUDICATION-STALE", format!("expected_input_state_hash mismatch: expected {want}, current {current_ish}")));
+                    }
                 }
 
                 let mrows = sqlx::query(
@@ -838,6 +887,7 @@ Box::pin(async move {
                         .ok_or_else(|| StoreError::invalid_params("chosen_revision_id is not a member of this conflict"))?
                 } else if resolution == "accept_b" { 1 } else { 0 };
                 let mut _chosen_rev: Option<Uuid> = None;
+                let mut last_commit_id: Option<Uuid> = None;
 
                 if resolution == "accept_edit" {
                     if let Some(txt) = &edited {
@@ -867,7 +917,8 @@ Box::pin(async move {
                             }
                             let new_aid: Uuid = r.assertion_id;
                             // commit_batch from write_fact already committed inside tx; append state overrides in a second commit.
-                            commit_batch(&mut *conn, sid, branch_id, &auth.principal_id, &auth.agent_id, "resolve disputed siblings", &cid.to_string(), None, "conflict.resolve", &json!({"conflict_id": cid}), &events).await?;
+                            let c_ov = commit_batch(&mut *conn, sid, branch_id, &auth.principal_id, &auth.agent_id, "resolve disputed siblings", &cid.to_string(), None, "conflict.resolve", &json!({"conflict_id": cid}), &events).await?;
+                            last_commit_id = Some(c_ov.commit_id);
                             let _ = new_aid;
                         }
                     }
@@ -883,14 +934,33 @@ Box::pin(async move {
                         }
                     }
                     if !events.is_empty() {
-                        commit_batch(&mut *conn, sid, branch_id, &auth.principal_id, &auth.agent_id, &format!("resolve conflict {resolution}"), &cid.to_string(), None, "conflict.resolve", &json!({"conflict_id": cid, "resolution": resolution}), &events).await?;
+                        let c_main = commit_batch(&mut *conn, sid, branch_id, &auth.principal_id, &auth.agent_id, &format!("resolve conflict {resolution}"), &cid.to_string(), None, "conflict.resolve", &json!({"conflict_id": cid, "resolution": resolution}), &events).await?;
+                        last_commit_id = Some(c_main.commit_id);
                     }
                 }
 
                 sqlx::query("UPDATE conflict_sets SET status='resolved', resolution_note=$3, resolved_by=$4, resolved_at=clock_timestamp() WHERE space_id=$1 AND conflict_id=$2")
                     .bind(sid).bind(cid).bind(&rationale).bind(&auth.principal_id).execute(&mut *conn).await?;
                 append_audit(&mut *conn, "conflict.resolve", Some(sid), "conflict_set", &cid.to_string(), "resolved", &json!({"resolution": resolution})).await?;
-                Ok(json!({"conflicts": [{"conflict_id": cid, "status": "resolved"}], "resolved": true}))
+                let adj_id = Uuid::now_v7();
+                let mut out_c = json!({
+                    "conflict_id": cid, "status": "resolved",
+                    "adjudication_id": adj_id, "input_state_hash": current_ish,
+                    "policy_version": memtrace_core::adjudication::CONFLICT_POLICY_VERSION,
+                });
+                if let Some(rv) = _chosen_rev {
+                    out_c["revision_id"] = json!(rv);
+                }
+                let verdict = json!({"conflicts": [out_c], "resolved": true});
+                sqlx::query(
+                    "INSERT INTO adjudications (tenant_id, adjudication_id, space_id, adjudication_key, kind, subject_id, input_state_hash, request_hash, policy_version, verdict, actor_principal_id, commit_id) \
+                     VALUES (memtrace_ticket_tenant(), $1, $2, $3, 'conflict_resolution', $4, $5, $6, $7, $8, $9, $10)",
+                )
+                .bind(adj_id).bind(sid).bind(&adjudication_key).bind(cid.to_string())
+                .bind(&current_ish).bind(&req_hash).bind(memtrace_core::adjudication::CONFLICT_POLICY_VERSION)
+                .bind(&verdict).bind(&auth.principal_id).bind(last_commit_id)
+                .execute(&mut *conn).await?;
+                Ok(verdict)
             
     }).await;
     (tx, res)
@@ -909,6 +979,14 @@ Box::pin(async move {
         let kind_orig = kind.clone();
         let item_filter_c = input.get("item_id").and_then(Value::as_str).map(str::to_string);
         let records = match kind.as_str() {
+            "adjudications" => {
+                self.store.run_space_tx(space_id, auth, |mut tx| {
+                    Box::pin(async move {
+                        let res = crate::adjudication::list_adjudications_tx(&mut tx, space_id, item_filter_c, limit).await;
+                        (tx, res)
+                    })
+                }).await?
+            }
             "entity_merges" => {
                 self.store.run_space_tx(space_id, auth, |mut tx| {
                     Box::pin(async move {

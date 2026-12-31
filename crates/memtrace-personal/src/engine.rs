@@ -581,6 +581,30 @@ impl PersonalEngine {
                          VALUES(?1,?2,?3,?4,'supports',0,?5,?6,?7)",
                         params![Uuid::now_v7().to_string(), space_id.to_string(), new_revision_id.to_string(), ep_id.to_string(), content_for_tx.len() as i64, sha_tag(content_for_tx.as_bytes()), now],
                     )?;
+                    {
+                        let auto_state = json!({
+                            "kind": "auto_policy_input",
+                            "engine_model": "personal_fact_v1",
+                            "predicate_id": predicate_id.clone(),
+                            "subject_entity_id": subject_entity_id.to_string(),
+                            "scope_hash": scope_h.clone(),
+                            "object_entity_id": object_entity_id.map(|u| u.to_string()),
+                            "object_value": object_value.clone(),
+                            "incumbent_revision_id": incumbent.as_ref().map(|t| t.1.to_string()),
+                            "initial_status": initial_st,
+                            "is_conflict": is_conflict,
+                            "explicit_correction": explicit_correction,
+                            "policy_version": memtrace_core::adjudication::CONFLICT_POLICY_VERSION,
+                        });
+                        let auto_ish = memtrace_core::adjudication::canonical_hash(&auto_state);
+                        let auto_verdict = json!({
+                            "action": if is_conflict { "DisputeAndOpenConflictSet" } else if initial_st == "active" { "InsertNewActive" } else { "OtherPolicyState" },
+                            "incoming_status": initial_st,
+                            "is_conflict": is_conflict,
+                            "incumbent_revision_id": incumbent.as_ref().map(|t| t.1.to_string()),
+                        });
+                        crate::adjudication::record_auto_policy_local(conn, space_id, &assertion_id.to_string(), &auto_ish, &auto_verdict, &principal, Some(&receipt.commit_id.to_string()))?;
+                    }
 
                     if is_conflict {
                         // Keep incumbent pointer as current contested pointer; record proposed challenger in conflict members.
@@ -1474,6 +1498,18 @@ impl PersonalEngine {
                 let principal = auth.principal_id.clone();
                 let agent_id = auth.agent_id.clone();
                 let tenant_id_for_audit = self.tenant_id();
+                let chosen_rev_s = input.get("chosen_revision_id").and_then(Value::as_str).map(str::to_string);
+                let req_hash = memtrace_core::adjudication::resolution_request_hash(
+                    &space_id.to_string(), &cid_s, &resolution,
+                    chosen_rev_s.as_deref(), edited.as_deref(),
+                );
+                let idem_opt: Option<String> = input.get("idempotency_key").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
+                let idem_present = idem_opt.is_some();
+                let adjudication_key = match &idem_opt {
+                    Some(k) => format!("key:{k}"),
+                    None => format!("conflict:{cid_s}"),
+                };
+                let expected_hash: Option<String> = input.get("expected_input_state_hash").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
 
                 self.db.write(move |conn| {
                     let cur: Option<String> = conn.query_row(
@@ -1484,12 +1520,34 @@ impl PersonalEngine {
                     let Some(cur_status) = cur else {
                         return Err(PersonalError::not_found(format!("conflict {cid_s} not found")));
                     };
+                    let prev_adj: Option<(String, String)> = conn.query_row(
+                        "SELECT request_hash, verdict_json FROM adjudications WHERE space_id=?1 AND adjudication_key=?2",
+                        params![space_id.to_string(), adjudication_key], |r| Ok((r.get(0)?, r.get(1)?)),
+                    ).ok();
+                    if let Some((stored_rh, vj)) = prev_adj {
+                        if stored_rh == req_hash {
+                            let mut v: Value = serde_json::from_str(&vj).unwrap_or_else(|_| json!({"conflicts": [], "resolved": true}));
+                            if let Some(first) = v.get_mut("conflicts").and_then(Value::as_array_mut).and_then(|a| a.first_mut()).and_then(Value::as_object_mut) {
+                                first.insert("replayed".into(), Value::Bool(true));
+                            }
+                            return Ok(v);
+                        }
+                        if idem_present {
+                            return Err(PersonalError::business("MTX-IDEMPOTENCY-KEY-REUSED", "idempotency_key already used for a different conflict resolution decision"));
+                        }
+                    }
                     if cur_status != "open" {
                         return Ok(json!({"conflicts": [{"conflict_id": cid_s, "status": cur_status}], "resolved": cur_status == "resolved"}));
                     }
                     if resolution == "defer" {
                         let items = list_conflict_rows(conn, space_id, Some(&cid_s))?;
                         return Ok(json!({"conflicts": items, "resolved": false}));
+                    }
+                    let current_ish = crate::adjudication::conflict_state_hash_local(conn, space_id, &cid_s, &cur_status)?;
+                    if let Some(want) = &expected_hash {
+                        if want != &current_ish {
+                            return Err(PersonalError::business("MTX-ADJUDICATION-STALE", format!("expected_input_state_hash mismatch: expected {want}, current {current_ish}")));
+                        }
                     }
 
                     let members: Vec<(String, String, String, String, String)> = {
@@ -1506,6 +1564,7 @@ impl PersonalEngine {
                     let (target_bid, _, _) = crate::db::space_branch_meta(conn, space_id)?;
                     let now = now_micros();
                     let mut final_rev: Option<Uuid> = None;
+                    let mut last_commit_s: Option<String> = None;
 
                     match resolution.as_str() {
                         "accept_a" | "accept_b" | "keep_scoped_both" => {
@@ -1517,6 +1576,7 @@ impl PersonalEngine {
                                 let receipt = commit_on_branch(conn, space_id, target_bid, &principal, &agent_id, &format!("resolve conflict ({resolution}): {rationale}"), &cid_s, None)?;
                                 let st_for_event = "active";
                                 append_branch_event(conn, space_id, target_bid, aid, receipt.local_seq, Some(rev), st_for_event, receipt.commit_id, &now)?;
+                                last_commit_s = Some(receipt.commit_id.to_string());
                                 final_rev = Some(rev);
                             }
                         }
@@ -1540,6 +1600,7 @@ impl PersonalEngine {
                             upsert_search_doc(conn, "fact", &new_rid.to_string(), &pred, &format!("{pred} {txt}"))?;
                             insert_local_vector_if_sync(conn, space_id, "fact", &new_rid.to_string(), &format!("{pred} {txt}"))?;
                             append_branch_event(conn, space_id, target_bid, new_aid, receipt.local_seq, Some(new_rid), "active", receipt.commit_id, &now)?;
+                            last_commit_s = Some(receipt.commit_id.to_string());
                             final_rev = Some(new_rid);
                         }
                         _ => {}
@@ -1551,11 +1612,26 @@ impl PersonalEngine {
                         params![note, principal, now, space_id.to_string(), cid_s],
                     )?;
                     append_audit(conn, tenant_id_for_audit, &principal, "conflict.resolve", Some(space_id), Some("conflict"), Some(&cid_s), "allow")?;
-                    let mut out_c = json!({"conflict_id": cid_s, "status": "resolved"});
+                    let adj_id = Uuid::now_v7();
+                    let mut out_c = json!({
+                        "conflict_id": cid_s, "status": "resolved",
+                        "adjudication_id": adj_id.to_string(), "input_state_hash": current_ish,
+                        "policy_version": memtrace_core::adjudication::CONFLICT_POLICY_VERSION,
+                    });
                     if let Some(fr) = final_rev {
                         out_c["revision_id"] = json!(fr.to_string());
                     }
-                    Ok(json!({"conflicts": [out_c], "resolved": true}))
+                    let verdict = json!({"conflicts": [out_c], "resolved": true});
+                    conn.execute(
+                        "INSERT INTO adjudications(adjudication_id, space_id, adjudication_key, kind, subject_id, input_state_hash, request_hash, policy_version, verdict_json, actor_principal_id, commit_id, created_at) \
+                         VALUES(?1,?2,?3,'conflict_resolution',?4,?5,?6,?7,?8,?9,?10,?11)",
+                        params![
+                            adj_id.to_string(), space_id.to_string(), adjudication_key, cid_s,
+                            current_ish, req_hash, memtrace_core::adjudication::CONFLICT_POLICY_VERSION,
+                            verdict.to_string(), principal, last_commit_s, now,
+                        ],
+                    )?;
+                    Ok(verdict)
                 }).await
             }
             other => Err(PersonalError::invalid_params(format!("unknown conflict action '{other}'"))),
@@ -1609,6 +1685,7 @@ impl PersonalEngine {
 
         self.db.read(move |conn| {
             let records: Vec<Value> = match kind.as_str() {
+                "adjudications" => crate::adjudication::list_adjudications_local(conn, space_id, item_id.as_deref(), limit)?,
                 "entity_merges" => crate::entity_merge::list_entity_merges_local(conn, space_id, item_id.as_deref(), limit)?,
                 "entity_merge_candidates" => crate::entity_merge::compute_entity_merge_candidates_local(conn, space_id, limit)?,
                 "why_recalled" => {
@@ -1947,6 +2024,9 @@ fn list_conflict_rows(conn: &Connection, space_id: Uuid, conflict_id: Option<&st
             }))
         })?.flatten().collect();
         c["members"] = json!(members);
+        let st_for_h = c["status"].as_str().unwrap_or("").to_string();
+        let ish = crate::adjudication::conflict_state_hash_local(conn, space_id, &cid_s, &st_for_h)?;
+        c["input_state_hash"] = json!(ish);
         out.push(c);
     }
     Ok(out)

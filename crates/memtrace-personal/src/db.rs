@@ -138,12 +138,14 @@ pub fn run_migrations(conn: &mut Connection, paths: &DbPaths) -> LocalResult<Vec
         if table_cnt == 0 {
             tx.execute_batch(INIT_SQL)?;
             tx.execute_batch(crate::ddl::ENTITY_GOVERNANCE_DDL)?;
+            tx.execute_batch(crate::ddl::ADJUDICATIONS_DDL)?;
         } else {
             let mut v = current;
             while v < SCHEMA_VERSION {
                 match v {
                     1 => tx.execute_batch(crate::ddl::MIGRATE_V1_TO_V2_SQL)?,
                     2 => tx.execute_batch(crate::ddl::MIGRATE_V2_TO_V3_SQL)?,
+                    3 => tx.execute_batch(crate::ddl::MIGRATE_V3_TO_V4_SQL)?,
                     other => return Err(PersonalError::internal(format!("missing personal schema migration from user_version {other}"))),
                 }
                 v += 1;

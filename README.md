@@ -112,7 +112,7 @@ BIN=./target/release/memtrace   # Windows 下为 ./target/release/memtrace.exe
 export DATABASE_URL="postgresql://postgres:<password>@127.0.0.1:5432/memtrace"
 export MEMTRACE_BEARER_TOKEN="local-dev-owner-token-0123456789abcdef"
 
-$BIN migrate                   # 目标库不存在时自动建库，再执行迁移（0001–0009）
+$BIN migrate                   # 目标库不存在时自动建库，再执行迁移（0001–0010）
 $BIN doctor                    # 17 项自检（扩展、预加载、RLS、角色、HMAC 票据、索引、隔离探针等）
 $BIN serve --listen 127.0.0.1:8765
 ```
@@ -409,7 +409,7 @@ PostgreSQL HA Shard Groups（规范事务真源）                        跨 Po
 │   └── memtrace-personal/          # Personal 个人版独立子工作区（SQLite，含 memtrace-personal 二进制）
 ├── desktop/                        # Tauri 2 个人桌面薄壳（独立 Cargo 工作区）
 ├── web/                            # console（管理控制台前端）、personal（个人版 UI）与 shared-ui
-├── migrations/                     # SQL 迁移 0001–0009（已发布迁移只读不可改，新变更走递增编号）
+├── migrations/                     # SQL 迁移 0001–0010（已发布迁移只读不可改，新变更走递增编号）
 ├── spec/                           # JSON Schema Draft 2020-12 契约、测试夹具与中文基准标注集
 ├── deploy/                         # docker（扩展/工具镜像）、cnpg、patroni、pgbouncer、systemd、宿主配置示例
 ├── sdk/                            # Python（memtrace_sdk）与 TypeScript（@memtrace/sdk）客户端

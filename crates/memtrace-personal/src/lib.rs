@@ -4,6 +4,7 @@
 
 #![deny(clippy::print_stdout)]
 
+pub mod adjudication;
 pub mod auth;
 pub mod auth_session;
 pub mod backup;

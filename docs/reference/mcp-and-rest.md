@@ -46,8 +46,8 @@
 | `memtrace_mount` | 创建/列出/查看/撤销跨智能体记忆挂载（live_ro/live_rw/snapshot/fork/overlay 与 MountProfile URL） | 必填 `action`（`create`/`list`/`describe`/`revoke`）；`create` 传 `name`、`space_refs: [{space_id, mode}]`（`mode` 为 `live_ro`/`live_rw`/`snapshot`/`fork`/`overlay`） | 创建需对源空间相应权限；撤销仅属主 |
 | `memtrace_branch` | 创建分支、查看分支差异、三方合并、rebase 或补偿回滚（revert），支持 dry_run | 必填 `action`（`fork`/`tag`/`diff`/`merge`/`revert`/`rebase`）、`space_id`；其余字段见 `branchInput` | 写/管理权限按动作校验 |
 | `memtrace_consolidate` | 触发记忆固化与离线治理（语义/程序候选、画像页；可扩展实体合并候选提案与保留期软退休审计，绝不自动合并实体） | 必填 `target`（`space`/`branch`/`session`/`time_window`）、`mode`（`propose`/`commit`/`dry_run`）；`target=space` 时需传 `space_id`，`kinds` 枚举 `observations`/`profiles`/`procedures`/`dedupe`/`hierarchy`/`entity_merges`/`retention` | `memory:write` |
-| `memtrace_conflict` | 查询、审批或解决冲突集与提案（scope/authority/confidence 分级冲突消解） | 必填 `action`（`list`/`get`/`resolve`/`approve`/`reject`）；可选 `conflict_id`、`proposal_id`、`space_id`、`resolution`（`accept_a`/`accept_b`/`keep_scoped_both`/`accept_edit`/`defer`）、`chosen_revision_id`、`edited_content` 等 | `approve`/`reject` 需 `memory:policy` |
-| `memtrace_inspect` | 溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context），返回 `kind` 与 `records` JSON | 必填 `kind`（`provenance`/`why_recalled`/`history`/`effective_access`/`job`/`revisions`/`rollback_impact`/`verify_erasure`/`entity_merges`/`entity_merge_candidates`）、`space_id`；`verify_erasure` 传 `item_id` 指定 episode UUID（不传则抽查近期已擦除项），`records[].ok` 表示正文/FTS/向量/派生断言/派生程序均无残留 | 读权限 |
+| `memtrace_conflict` | 查询、审批或解决冲突集与提案（分级冲突消解；`resolve` 裁决写 append-only 回执账本，支持状态 CAS 与幂等回放） | 必填 `action`（`list`/`get`/`resolve`/`approve`/`reject`）；可选 `conflict_id`、`proposal_id`、`space_id`、`resolution`（`accept_a`/`accept_b`/`keep_scoped_both`/`accept_edit`/`defer`）、`chosen_revision_id`、`edited_content`、`idempotency_key`、`expected_input_state_hash` 等（`list`/`get` 返回 `input_state_hash` 供 CAS 读取） | `resolve` 需 `memory:write`；`approve`/`reject` 需 `memory:policy` |
+| `memtrace_inspect` | 溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context），返回 `kind` 与 `records` JSON | 必填 `kind`（`provenance`/`why_recalled`/`history`/`effective_access`/`job`/`revisions`/`rollback_impact`/`verify_erasure`/`entity_merges`/`entity_merge_candidates`/`adjudications`）、`space_id`；`verify_erasure` 传 `item_id` 指定 episode UUID（不传则抽查近期已擦除项），`records[].ok` 表示正文/FTS/向量/派生断言/派生程序均无残留；`kind=adjudications` 按 `item_id`（可选，过滤 `subject_id`/`adjudication_key`/回执文本）列出裁决回执，返回 `input_state_hash`、`request_hash`、`policy_version`、`verdict` 等（只含 ID 与哈希，不含编辑正文） | 读权限 |
 | `memtrace_transfer` | `.mtrace` 导出与两阶段导入（ImportPlan、签名信任门、原子发布、向量复用/重嵌） | 必填 `action`（`export_plan`/`export`/`import_plan`/`import`）；`package_kind`（`snapshot`/`incremental`/`filtered_subset`/`redacted_skill_pack`/`dr_clone`）、`conflict_policy`（6 种策略见下文 Schema）；非 dry-run 执行导入需 `import_plan_id` + `plan_hash` | 导出需 `memory:export`，导入需写权限 |
 
 渐进式目录浏览、块级 CAS/幂等语义、会话级块隔离与 Anthropic `memory_20250818` Python/TS SDK Handler 的完整说明见 [`reference/memory-tool-handler.md`](memory-tool-handler.md)。
@@ -71,7 +71,7 @@
 |---|---|
 | `memtrace serve` | 启动 HTTP + MCP 服务；`--listen`、`--no-worker`、`--no-migrate` |
 | `memtrace worker` | 以独立 worker 进程运行后台任务循环（跨所有活跃分片库消费 `jobs`） |
-| `memtrace migrate` | 自动建目标库（不存在时）并应用 `0001`–`0009` 迁移；全局 `--database-url` 或 `DATABASE_URL` |
+| `memtrace migrate` | 自动建目标库（不存在时）并应用 `0001`–`0010` 迁移；全局 `--database-url` 或 `DATABASE_URL` |
 | `memtrace-personal doctor`（个人版 CLI） | 本地库健康自检；`--restore-check <snapshot.db>` 离线校验快照；`--verify-erasure <episode_uuid>` 验证指定已擦除 Episode 的正文/全文索引/向量/无独立证据派生断言/派生程序均无残留（`ok=false` 时退出码非 0） |
 | `memtrace doctor` | 输出 17 项自检 JSON 报告（扩展、预加载、RLS、角色、密钥隔离、HMAC 票据、索引、行隔离探针等），失败退出码非 0 |
 | `memtrace keygen` | 生成 Ed25519 密钥对：`--out-dir <dir>`，返回 `key_id`、`private_key_file`、`public_key_file`、`public_key_pem` |

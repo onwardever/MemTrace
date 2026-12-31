@@ -57,8 +57,8 @@ fn tool_meta(name: &str) -> (&'static str, bool, bool, bool) {
         "memtrace_mount" => ("创建/列出/查看/撤销跨智能体记忆挂载（live_ro/live_rw/snapshot/fork/overlay 与 MountProfile URL）。", false, false, false),
         "memtrace_branch" => ("创建分支、查看分支差异、三方合并、rebase 或补偿回滚(revert)，支持 dry_run。", false, false, false),
         "memtrace_consolidate" => ("触发记忆固化：从情景/反馈提炼语义与程序性候选、画像页与技能巩固提案。", false, false, false),
-        "memtrace_conflict" => ("查询、审批或解决冲突集与提案（scope/authority/confidence 分级冲突消解）。", false, false, false),
-        "memtrace_inspect" => ("溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance/why_recalled(可传 pack_id)/history/revisions/effective_access/job/rollback_impact/verify_erasure(传 item_id 为已擦除 episode UUID 验证正文与派生事实无残留；不传则抽查近期已擦除项)，space_id 为必填 UUID。", true, false, true),
+        "memtrace_conflict" => ("查询、审批或解决冲突集与提案（scope/authority/confidence 分级冲突消解；resolve 支持 expected_input_state_hash 状态 CAS 与 idempotency_key 幂等回放，回执写入 append-only adjudications，list/get 返回 input_state_hash）。", false, false, false),
+        "memtrace_inspect" => ("溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context）：kind 取 provenance/why_recalled(可传 pack_id)/history/revisions/effective_access/job/rollback_impact/adjudications/verify_erasure(传 item_id 为已擦除 episode UUID 验证正文与派生事实无残留；不传则抽查近期已擦除项)，space_id 为必填 UUID。", true, false, true),
         "memtrace_transfer" => ("计划并执行 .mtrace 记忆包导入（两阶段 ImportPlan、签名信任门、原子发布、向量复用/重嵌）。", false, false, false),
         _ => ("MemTrace memory tool.", false, true, false),
     }

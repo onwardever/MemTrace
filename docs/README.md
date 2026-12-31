@@ -67,6 +67,7 @@
 - [ADR-004：MCP 无状态双挂载（MountProfile URL + 显式 `mount_id`）](architecture/adrs/ADR-004-mcp-stateless-dual-mount.md)
 - [ADR-005：程序性记忆类型边界、能力绑定与分级晋升](architecture/adrs/ADR-005-procedural-boundary-and-promotion.md)
 - [ADR-006：`.mtrace` v1 逻辑格式、信任签名与原子 staging 导入](architecture/adrs/ADR-006-mtrace-logical-bundle-atomic-import.md)
+- [ADR-007：冲突裁决回执账本（adjudications）、幂等/状态 CAS 与消解算子隔离契约](architecture/adrs/ADR-007-conflict-adjudication-and-isolation.md)
 
 ## 个人版（Personal Edition）文档
 

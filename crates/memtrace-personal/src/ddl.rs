@@ -1,4 +1,4 @@
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 pub const MIGRATE_V1_TO_V2_SQL: &str = r#"
 CREATE INDEX IF NOT EXISTS context_blocks_label_scope_idx ON context_blocks(space_id, label, scope, session_id);
@@ -64,6 +64,50 @@ CREATE TABLE memory_access_stats (
   last_selected_at TEXT NOT NULL,
   PRIMARY KEY (space_id, item_kind, item_id)
 ) STRICT;
+"#;
+
+pub const MIGRATE_V3_TO_V4_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS adjudications (
+  adjudication_id TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL,
+  adjudication_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('auto_policy', 'conflict_resolution')),
+  subject_id TEXT NOT NULL,
+  input_state_hash TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  policy_version TEXT NOT NULL,
+  verdict_json TEXT NOT NULL,
+  actor_principal_id TEXT NOT NULL,
+  commit_id TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(space_id, adjudication_key)
+) STRICT;
+CREATE INDEX IF NOT EXISTS idx_adjudications_space_kind_time ON adjudications(space_id, kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_adjudications_subject ON adjudications(space_id, subject_id);
+CREATE TRIGGER IF NOT EXISTS trg_adjudications_no_update BEFORE UPDATE ON adjudications BEGIN SELECT RAISE(ABORT, 'adjudications is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_adjudications_no_delete BEFORE DELETE ON adjudications BEGIN SELECT RAISE(ABORT, 'adjudications is append-only'); END;
+"#;
+
+pub const ADJUDICATIONS_DDL: &str = r#"
+CREATE TABLE adjudications (
+  adjudication_id TEXT PRIMARY KEY,
+  space_id TEXT NOT NULL,
+  adjudication_key TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('auto_policy', 'conflict_resolution')),
+  subject_id TEXT NOT NULL,
+  input_state_hash TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  policy_version TEXT NOT NULL,
+  verdict_json TEXT NOT NULL,
+  actor_principal_id TEXT NOT NULL,
+  commit_id TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(space_id, adjudication_key)
+) STRICT;
+CREATE INDEX idx_adjudications_space_kind_time ON adjudications(space_id, kind, created_at DESC);
+CREATE INDEX idx_adjudications_subject ON adjudications(space_id, subject_id);
+CREATE TRIGGER trg_adjudications_no_update BEFORE UPDATE ON adjudications BEGIN SELECT RAISE(ABORT, 'adjudications is append-only'); END;
+CREATE TRIGGER trg_adjudications_no_delete BEFORE DELETE ON adjudications BEGIN SELECT RAISE(ABORT, 'adjudications is append-only'); END;
 "#;
 
 pub const INIT_SQL: &str = r#"

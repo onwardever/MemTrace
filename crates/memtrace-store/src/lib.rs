@@ -1,3 +1,4 @@
+pub mod adjudication;
 pub mod authz;
 pub mod branch;
 pub mod commits;

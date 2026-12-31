@@ -1,6 +1,7 @@
 //! Pure domain logic for MemTrace. This crate has zero database and network I/O
 //! dependencies: all functions are deterministic and unit-testable in isolation.
 
+pub mod adjudication;
 pub mod conflict;
 pub mod context_pack;
 pub mod domain;
