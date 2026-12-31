@@ -3,7 +3,7 @@ members = ["."]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.89"
 license = "Apache-2.0"
@@ -42,8 +42,8 @@ tempfile = "3"
 # Kept in its own cargo workspace because workspace `sqlx 0.8` pins libsqlite3-sys ^0.30.1 (links = "sqlite3").
 rusqlite = { version = "=0.41.1", default-features = false, features = ["bundled", "backup"] }
 
-memtrace-core = { version = "0.1.0", path = "../memtrace-core" }
-memtrace-bundle = { version = "0.1.0", path = "../memtrace-bundle" }
+memtrace-core = { version = "0.2.0", path = "../memtrace-core" }
+memtrace-bundle = { version = "0.2.0", path = "../memtrace-bundle" }
 
 [package]
 name = "memtrace-personal"

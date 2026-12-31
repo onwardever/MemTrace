@@ -10,7 +10,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.88"
 license = "Apache-2.0"
@@ -83,10 +83,10 @@ jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"]
 proptest = "1"
 tempfile = "3"
 
-memtrace-core = { version = "0.1.0", path = "crates/memtrace-core" }
-memtrace-bundle = { version = "0.1.0", path = "crates/memtrace-bundle" }
-memtrace-store = { version = "0.1.0", path = "crates/memtrace-store" }
-memtrace-mtrace = { version = "0.1.0", path = "crates/memtrace-mtrace" }
+memtrace-core = { version = "0.2.0", path = "crates/memtrace-core" }
+memtrace-bundle = { version = "0.2.0", path = "crates/memtrace-bundle" }
+memtrace-store = { version = "0.2.0", path = "crates/memtrace-store" }
+memtrace-mtrace = { version = "0.2.0", path = "crates/memtrace-mtrace" }
 
 [profile.release]
 opt-level = 3
