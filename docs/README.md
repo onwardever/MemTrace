@@ -35,6 +35,7 @@
 | 主题 | 文档 / 文件 | 覆盖内容 |
 |---|---|---|
 | MCP 与 REST API 参考 | [`reference/mcp-and-rest.md`](reference/mcp-and-rest.md) | 全部端点与鉴权要求、Streamable HTTP 无状态协议细节、12 个 MCP 工具的必填参数与精确枚举、CLI 子命令表、Schema 契约表与测试夹具索引 |
+| 渐进式记忆目录与 Anthropic Memory Tool Handler | [`reference/memory-tool-handler.md`](reference/memory-tool-handler.md) | `context` `view=index/topic`、`remember kind="block"` CAS 与幂等、`correct target_kind="context_block"`、Python/TS `memory_20250818` Handler 用法与行为保证 |
 | 配置与环境变量参考 | [`reference/configuration.md`](reference/configuration.md) | TOML/env/CLI/`_FILE` 加载优先级、全部 `MEMTRACE_*`/`DATABASE_*` 环境变量与默认值、Embedding/LLM、自动固化、S3 与迁移信任、控制台/OIDC/CORS 配置 |
 | 公共类型 Schema | [`../spec/jsonschema/common.schema.json`](../spec/jsonschema/common.schema.json) | UUID、时间戳、主体引用、SHA-256、共享枚举（挂载模式、来源、信任层级等） |
 | MCP 工具 Schema | [`../spec/jsonschema/mcp-tools.schema.json`](../spec/jsonschema/mcp-tools.schema.json) | 12 个 `memtrace_*` 工具映射到输入/输出 `$defs`（Draft 2020-12，`additionalProperties: false`） |

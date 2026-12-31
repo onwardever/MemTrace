@@ -316,10 +316,6 @@
     "contextInput": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "query",
-        "token_budget"
-      ],
       "properties": {
         "query": {
           "type": "string",
@@ -432,8 +428,73 @@
         "causal_token": {
           "type": "string",
           "maxLength": 8192
+        },
+        "view": {
+          "type": "string",
+          "enum": [
+            "pack",
+            "index",
+            "topic"
+          ],
+          "default": "pack"
+        },
+        "topic_path": {
+          "type": "string",
+          "maxLength": 512
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "not": {
+              "required": [
+                "view"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "query",
+              "token_budget"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "view"
+            ],
+            "properties": {
+              "view": {
+                "const": "pack"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "query",
+              "token_budget"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "view"
+            ],
+            "properties": {
+              "view": {
+                "const": "topic"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "topic_path"
+            ]
+          }
+        }
+      ]
     },
     "contextOutput": {
       "type": "object",
@@ -646,7 +707,8 @@
           "enum": [
             "episode",
             "fact",
-            "rule"
+            "rule",
+            "block"
           ]
         },
         "content": {
@@ -746,6 +808,38 @@
         },
         "branch_id": {
           "$ref": "#/$defs/uuid"
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "topic_path": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "token_limit": {
+          "type": "integer",
+          "minimum": 64,
+          "maximum": 100000
+        },
+        "write_policy": {
+          "type": "string",
+          "enum": [
+            "owner_only",
+            "agents_with_grant",
+            "consolidator_read_only"
+          ]
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 500
         }
       }
     },
@@ -813,7 +907,8 @@
             "assertion",
             "procedure",
             "episode",
-            "source"
+            "source",
+            "context_block"
           ]
         },
         "mode": {
@@ -924,6 +1019,28 @@
                   "erase",
                   "restore"
                 ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "target_kind"
+            ],
+            "properties": {
+              "target_kind": {
+                "const": "context_block"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "item_id"
+            ],
+            "properties": {
+              "mode": {
+                "const": "erase"
               }
             }
           }

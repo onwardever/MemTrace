@@ -93,7 +93,7 @@ memtrace-personal --data-dir "<库目录>" doctor
 ```
 查看 stdout JSON 中的：
 - `quick_check`：正常应为 `"ok"`；
-- `user_version`：当前 schema 版本应为 `1`；
+- `user_version`：当前 schema 版本应为 `2`（v1 旧库首次由新版打开时会先自动生成 `backups/pre-migrate-v1-to-v2-*.db` 快照，再事务内执行增量迁移升至 2；仅支持 `user_version=1` 的旧程序不能直接打开升级后的库，回滚旧程序时请使用该快照恢复）；
 - `trigger_count`：保护触发器数量（正常 `>= 12`）；
 - `fts5_enabled`：应为 `true`；
 - `ok`：整体自检结论（`true` 时退出码为 0，`false` 时退出码为 1）。

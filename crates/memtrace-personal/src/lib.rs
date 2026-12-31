@@ -22,6 +22,7 @@ pub mod papi;
 pub mod papi_ops;
 pub mod mcp_config_gen;
 pub mod papi_mp3;
+pub mod progressive;
 pub mod search;
 pub mod serve_runner;
 pub mod mtrace_export;

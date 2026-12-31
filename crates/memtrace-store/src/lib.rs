@@ -15,6 +15,7 @@ pub mod mount;
 pub mod ops;
 pub mod pool;
 pub mod proc;
+pub mod progressive;
 pub mod recall;
 pub mod rebalance;
 pub mod search_text;

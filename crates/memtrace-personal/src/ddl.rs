@@ -1,4 +1,8 @@
-pub const SCHEMA_VERSION: i32 = 1;
+pub const SCHEMA_VERSION: i32 = 2;
+
+pub const MIGRATE_V1_TO_V2_SQL: &str = r#"
+CREATE INDEX IF NOT EXISTS context_blocks_label_scope_idx ON context_blocks(space_id, label, scope, session_id);
+"#;
 
 pub const INIT_SQL: &str = r#"
 CREATE TABLE meta_kv (
@@ -341,6 +345,7 @@ CREATE TABLE context_blocks (
   version INTEGER NOT NULL DEFAULT 1 CHECK(version >= 1),
   updated_at TEXT NOT NULL
 ) STRICT;
+CREATE INDEX context_blocks_label_scope_idx ON context_blocks(space_id, label, scope, session_id);
 
 CREATE TABLE collections (
   space_id TEXT NOT NULL,

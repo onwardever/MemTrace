@@ -37,10 +37,10 @@
 
 | 工具名 | 作用（与 Server `tools/list` 描述对齐） | 必填参数（Schema `required`）与关键枚举 | 权限提示 |
 |---|---|---|---|
-| `memtrace_context` | 获取带预算、来源与因果快照的上下文包 ContextPack（记忆正文直接在 content 文本块与 text 字段返回），适合对话轮次前调用 | 必填 `query`、`token_budget`；可选 `space_ids`、`mount_id`/`mount_profile_id`、`memory_types`、`channels`、`as_of`、`persona_transfer`、`tool_manifest` 等 | 读权限 |
+| `memtrace_context` | 获取带预算、来源与因果快照的上下文包 ContextPack，或按 `view` 渐进式浏览目录索引/主题块（记忆正文直接在 content 文本块与 text 字段返回），适合对话轮次前调用 | `view` 取 `pack`（默认，必填 `query`、`token_budget`）/`index`（无必填，`token_budget` 可选）/`topic`（必填 `topic_path`，如 `/memories/prefs` 或 `prefs/food.md`）；可选 `space_ids`、`session_id`、`mount_id`/`mount_profile_id`、`memory_types`、`channels`、`as_of`、`persona_transfer`、`tool_manifest` 等（Schema 用 `allOf` 条件必填约束） | 读权限 |
 | `memtrace_recall` | 混合检索情景/语义/程序性记忆（每条结果的正文在 content 文本块与 text 字段直接返回，无需再调 inspect 取正文），支持 as_of 双时态、分支、挂载句柄与过滤召回 | 必填 `query`；可选 `space_ids`、`memory_types`、`channels`（`bm25`/`dense`/`time`/`graph` 非空子集）、`predicates`、`subject_entity_ids`、`top_k`、`include_disputed`、`as_of`、`explain` 等 | 读权限 |
-| `memtrace_remember` | 写入情景（episode）、语义（fact）或规则候选（rule）记忆，支持幂等键、作用域与有效期 | 必填 `kind`（`episode`/`fact`/`rule`）、`content`；`sync` 枚举 `raw`/`indexed`/`extracted`（仅 `extracted` 走内联同步抽取，其余同步提交后异步抽取）；`kind=fact` 需 `fact` 对象 | 写权限 |
-| `memtrace_correct` | 修正、使失效、排期生效或安全擦除既有记忆；擦除源 Episode 会同事务撤回其无其它独立证据支撑的派生断言并隔离派生技能/清理画像页 | 必填 `target_kind`（`assertion`/`procedure`/`episode`/`source`）、`mode`、`reason`；组合约束：`episode` 仅 `erase`，`source` 取 `invalidate`/`erase`/`restore`，`assertion`/`procedure` 取全部 5 种 `mode`（处理冲突集/提案请用 `memtrace_conflict`）；可选 `item_id`、`selector`、`replacement` 等 | 写权限（擦除需 `memory:erase`，非擦除改技能需 `memory:policy`） |
+| `memtrace_remember` | 写入情景（episode）、语义（fact）、规则候选（rule）或版本化上下文块（block）记忆，支持幂等键、作用域与有效期 | 必填 `kind`（`episode`/`fact`/`rule`/`block`）、`content`；`sync` 枚举 `raw`/`indexed`/`extracted`（仅 `extracted` 走内联同步抽取，其余同步提交后异步抽取）；`kind=fact` 需 `fact` 对象；`kind=block` 可选 `label`/`topic_path`（默认随机 `inbox/note-*`）、`description`、`pinned`、`token_limit`、`write_policy`（`owner_only`/`agents_with_grant`/`consolidator_read_only`）、`expected_version`（CAS 乐观锁，冲突报 `MTX-VERSION-CONFLICT`）与 `session_id` | 写权限（非擦除改块需 `memory:write`） |
+| `memtrace_correct` | 修正、使失效、排期生效或安全擦除既有记忆与上下文块；擦除源 Episode 会同事务撤回其无其它独立证据支撑的派生断言并隔离派生技能/清理画像页 | 必填 `target_kind`（`assertion`/`procedure`/`episode`/`source`/`context_block`）、`mode`、`reason`；组合约束：`episode` 与 `context_block` 仅 `erase`（`context_block` 还需 `item_id` 传块 UUID），`source` 取 `invalidate`/`erase`/`restore`，`assertion`/`procedure` 取全部 5 种 `mode`（处理冲突集/提案请用 `memtrace_conflict`）；可选 `item_id`、`selector`、`replacement`、`idempotency_key` 等 | 写权限（擦除含删块需 `memory:erase`，非擦除改技能需 `memory:policy`） |
 | `memtrace_feedback` | 记录程序性技能/规则在具体任务运行（`task_run_id`）上的反馈，驱动固化生命周期 | 必填 `verdict`（`helpful`/`harmful`/`outdated`/`wrong`/`neutral`）、`task_run_id`；可选技能/版本关联字段见 `feedbackInput` | 写权限 |
 | `memtrace_procedure` | 查询程序性技能/规则候选（match/get）、检查工具绑定（check_binding）或上报任务运行（report_run）；晋升/激活经提案由 memtrace_conflict 审批（memory:policy） | 必填 `action`（枚举仅 `match`/`get`/`check_binding`/`report_run`）；可选 `query`、`space_id`、`procedure_id`、`procedure_version_id`、`tool_manifest`、`run_report` 等 | 查询/绑定检查/上报按空间权限；审批另走 `memtrace_conflict` |
 | `memtrace_mount` | 创建/列出/查看/撤销跨智能体记忆挂载（live_ro/live_rw/snapshot/fork/overlay 与 MountProfile URL） | 必填 `action`（`create`/`list`/`describe`/`revoke`）；`create` 传 `name`、`space_refs: [{space_id, mode}]`（`mode` 为 `live_ro`/`live_rw`/`snapshot`/`fork`/`overlay`） | 创建需对源空间相应权限；撤销仅属主 |
@@ -50,6 +50,8 @@
 | `memtrace_inspect` | 溯源、审计与擦除验证查询（非浏览正文工具；读正文请用 memtrace_recall/context），返回 `kind` 与 `records` JSON | 必填 `kind`（`provenance`/`why_recalled`/`history`/`effective_access`/`job`/`revisions`/`rollback_impact`/`verify_erasure`）、`space_id`；`verify_erasure` 传 `item_id` 指定 episode UUID（不传则抽查近期已擦除项），`records[].ok` 表示正文/FTS/向量/派生断言/派生程序均无残留 | 读权限 |
 | `memtrace_transfer` | `.mtrace` 导出与两阶段导入（ImportPlan、签名信任门、原子发布、向量复用/重嵌） | 必填 `action`（`export_plan`/`export`/`import_plan`/`import`）；`package_kind`（`snapshot`/`incremental`/`filtered_subset`/`redacted_skill_pack`/`dr_clone`）、`conflict_policy`（6 种策略见下文 Schema）；非 dry-run 执行导入需 `import_plan_id` + `plan_hash` | 导出需 `memory:export`，导入需写权限 |
 
+渐进式目录浏览、块级 CAS/幂等语义、会话级块隔离与 Anthropic `memory_20250818` Python/TS SDK Handler 的完整说明见 [`reference/memory-tool-handler.md`](memory-tool-handler.md)。
+
 ## CLI 子命令参考
 
 运行二进制子命令均支持 `--help` 查看精确参数：
@@ -58,7 +60,7 @@
 |---|---|
 | `memtrace serve` | 启动 HTTP + MCP 服务；`--listen`、`--no-worker`、`--no-migrate` |
 | `memtrace worker` | 以独立 worker 进程运行后台任务循环（跨所有活跃分片库消费 `jobs`） |
-| `memtrace migrate` | 自动建目标库（不存在时）并应用 `0001`–`0007` 迁移；全局 `--database-url` 或 `DATABASE_URL` |
+| `memtrace migrate` | 自动建目标库（不存在时）并应用 `0001`–`0008` 迁移；全局 `--database-url` 或 `DATABASE_URL` |
 | `memtrace-personal doctor`（个人版 CLI） | 本地库健康自检；`--restore-check <snapshot.db>` 离线校验快照；`--verify-erasure <episode_uuid>` 验证指定已擦除 Episode 的正文/全文索引/向量/无独立证据派生断言/派生程序均无残留（`ok=false` 时退出码非 0） |
 | `memtrace doctor` | 输出 17 项自检 JSON 报告（扩展、预加载、RLS、角色、密钥隔离、HMAC 票据、索引、行隔离探针等），失败退出码非 0 |
 | `memtrace keygen` | 生成 Ed25519 密钥对：`--out-dir <dir>`，返回 `key_id`、`private_key_file`、`public_key_file`、`public_key_pem` |

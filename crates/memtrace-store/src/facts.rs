@@ -740,6 +740,10 @@ Box::pin(async move {
         let time_zone = input.get("time_zone").and_then(Value::as_str).map(str::to_string);
         let subject_ids_in: Vec<String> = input.get("subject_ids").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
 
+        if kind == "block" {
+            return self.remember_context_block_mcp(auth, space_id, branch_id, input, &clean).await;
+        }
+
         if kind == "episode" {
             let ep_in = EpisodeInput {
                 content_text: clean.clone(), session_id: session_id.clone(), experiencer_id: auth.agent_id.clone(),
@@ -992,7 +996,7 @@ Box::pin(async move {
     }
 
 
-async fn claim_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key: &str, req_hash: &str) -> SResult<Option<Value>> {
+pub(crate) async fn claim_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key: &str, req_hash: &str) -> SResult<Option<Value>> {
     let ins = sqlx::query("INSERT INTO idempotency_keys (tenant_id, scope_key, idempotency_key, request_hash, result, expires_at) VALUES (memtrace_ticket_tenant(), $1, $2, $3, $4, clock_timestamp() + interval '24 hours') ON CONFLICT (tenant_id, scope_key, idempotency_key) DO NOTHING")
         .bind(scope_key).bind(key).bind(req_hash).bind(json!({"_in_progress": true}))
         .execute(&mut *conn).await?;
@@ -1016,7 +1020,7 @@ async fn claim_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key:
     Err(StoreError::business("MTX-IDEMPOTENCY-RETRY", "idempotency record concurrently removed; retry request"))
 }
 
-async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key: Option<&str>, result: &Value) -> SResult<()> {
+pub(crate) async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key: Option<&str>, result: &Value) -> SResult<()> {
     if let Some(k) = key {
         sqlx::query("UPDATE idempotency_keys SET result=$3, commit_id=$4 WHERE scope_key=$1 AND idempotency_key=$2")
             .bind(scope_key).bind(k).bind(result)
@@ -1045,6 +1049,16 @@ async fn finish_idem_in_conn(conn: &mut sqlx::PgConnection, scope_key: &str, key
             let ep_id = Uuid::parse_str(item_id).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
             let out = self.erase_episodes_with_closure(auth, space_id, branch_id, &[ep_id]).await?;
             return Ok(json!({"status": "applied", "commit_id": out.commit_id}));
+        }
+
+        if target_kind == "context_block" {
+            if mode != "erase" {
+                return Err(StoreError::invalid_params("context_block correction only supports mode='erase'"));
+            }
+            let item_id_s = input.get("item_id").and_then(Value::as_str).ok_or_else(|| StoreError::invalid_params("item_id required for context_block erase"))?;
+            let bid = Uuid::parse_str(item_id_s).map_err(|_| StoreError::invalid_params("item_id must be uuid"))?;
+            let idem_key = input.get("idempotency_key").and_then(Value::as_str).map(str::to_string);
+            return self.erase_context_block_mcp(auth, space_id, branch_id, bid, idem_key).await;
         }
 
         if target_kind == "source" {

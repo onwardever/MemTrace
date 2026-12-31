@@ -135,7 +135,19 @@ pub fn run_migrations(conn: &mut Connection, paths: &DbPaths) -> LocalResult<Vec
             snapshots.push(dest);
         }
         let tx = conn.transaction()?;
-        tx.execute_batch(INIT_SQL)?;
+        if table_cnt == 0 {
+            tx.execute_batch(INIT_SQL)?;
+        } else {
+            let mut v = current;
+            while v < SCHEMA_VERSION {
+                match v {
+                    1 => tx.execute_batch(crate::ddl::MIGRATE_V1_TO_V2_SQL)?,
+                    other => return Err(PersonalError::internal(format!("missing personal schema migration from user_version {other}"))),
+                }
+                v += 1;
+            }
+            meta_set(&tx, "schema_version", &SCHEMA_VERSION.to_string())?;
+        }
         tx.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))?;
         tx.commit()?;
     }

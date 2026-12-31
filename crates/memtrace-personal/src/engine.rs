@@ -234,6 +234,10 @@ impl PersonalEngine {
 
     pub async fn tool_context(&self, auth: &PersonalAuth, input: &Value) -> LocalResult<Value> {
         auth.require_scope(ScopeName::Read)?;
+        let view = input.get("view").and_then(Value::as_str).unwrap_or("pack");
+        if view == "index" || view == "topic" {
+            return self.tool_context_progressive_view(auth, input, view).await;
+        }
         let budget = input.get("token_budget").and_then(Value::as_u64).unwrap_or(2000).max(128) as usize;
         let (views, snapshots) = self.recall_internal(input).await?;
         let candidates: Vec<_> = views.iter().map(|v| v.to_context_candidate()).collect();
@@ -284,14 +288,17 @@ impl PersonalEngine {
             Ok(())
         }).await?;
 
+        let nav_md = self.compact_memory_index_for_pack(input).await.unwrap_or_default();
+        let final_text = if nav_md.is_empty() { pack_out.text.clone() } else { pack_out.text.replacen("<memory_context>", &format!("<memory_context>\n<memory_index>\n{nav_md}\n</memory_index>"), 1) };
+        let final_used = if nav_md.is_empty() { pack_out.used_tokens as i64 } else { memtrace_core::search_text::estimate_tokens(&final_text) as i64 };
         Ok(json!({
             "pack_id": pack_id.to_string(),
-            "text": pack_out.text,
+            "text": final_text,
             "sections": pack_out.sections,
             "snapshot_commits": snapshots,
             "causal_token": build_causal_token_for_snapshots(&snapshots),
             "budget_tokens": budget as i64,
-            "used_tokens": pack_out.used_tokens as i64,
+            "used_tokens": final_used,
             "partial": pack_out.partial,
             "warnings": pack_out.warnings,
         }))
@@ -324,6 +331,9 @@ impl PersonalEngine {
             return Ok(out);
         }
 
+        if kind == "block" {
+            return self.remember_context_block_mcp(auth, space_id, input, &clean_content).await;
+        }
         let session_id = input.get("session_id").and_then(Value::as_str).map(str::to_string);
         let idem_key = input.get("idempotency_key").and_then(Value::as_str).map(str::to_string);
         let source_kind = input.get("source_kind").and_then(Value::as_str).unwrap_or("user_direct").to_string();
@@ -662,6 +672,15 @@ impl PersonalEngine {
             }
             let eid = item_uuid.ok_or_else(|| PersonalError::invalid_params("episode erase requires item_id uuid"))?;
             return self.erase_episode(auth, space_id, eid, &reason).await;
+        }
+
+        if target_kind == "context_block" {
+            if mode != "erase" {
+                return Err(PersonalError::invalid_params("context_block correction only supports mode='erase'"));
+            }
+            let bid = item_uuid.ok_or_else(|| PersonalError::invalid_params("item_id (block uuid) required for context_block erase"))?;
+            let idem_key = input.get("idempotency_key").and_then(Value::as_str).map(str::to_string);
+            return self.erase_context_block_mcp(auth, space_id, bid, idem_key).await;
         }
 
         if target_kind == "source" {

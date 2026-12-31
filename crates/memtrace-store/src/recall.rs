@@ -225,6 +225,7 @@ impl Engine {
             let subj_c = subject_ids.clone();
             let mem_types_c = memory_types.clone();
             let query_c = query.clone();
+            let session_c = input.get("session_id").and_then(Value::as_str).map(str::to_string);
             let tool_manifest_c = tool_manifest_from_json(input.get("tool_manifest"));
             let want_bm25_c = want_bm25;
             let want_time_c = want_time;
@@ -294,9 +295,10 @@ Box::pin(async move {
                             }
                         }
                         // Context block BM25 via content LIKE fallback (blocks indexed separately if needed).
-                        let block_rows = sqlx::query("SELECT block_id FROM context_blocks WHERE space_id=$1 AND content ILIKE $2 LIMIT 50")
+                        let block_rows = sqlx::query("SELECT block_id FROM context_blocks WHERE space_id=$1 AND content ILIKE $2 AND (scope <> 'session' OR session_id = $3) LIMIT 50")
                             .bind(sid)
                             .bind(format!("%{}%", query_c.chars().take(32).collect::<String>().replace('%', "")))
+                            .bind(&session_c)
                             .fetch_all(&mut *conn)
                             .await?;
                         for (i, r) in block_rows.into_iter().enumerate() {
@@ -596,9 +598,10 @@ Box::pin(async move {
 
                     // Pinned context blocks.
                     if mem_types_c.contains("context_block") {
-                        let brows = sqlx::query("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=$1 AND (pinned=true OR content ILIKE $2) ORDER BY pinned DESC, updated_at DESC LIMIT 20")
+                        let brows = sqlx::query("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=$1 AND (pinned=true OR content ILIKE $2) AND (scope <> 'session' OR session_id = $3) ORDER BY pinned DESC, updated_at DESC LIMIT 20")
                             .bind(sid)
                             .bind(format!("%{}%", query_c.chars().take(24).collect::<String>().replace('%', "")))
+                            .bind(&session_c)
                             .fetch_all(&mut *conn)
                             .await?;
                         for r in brows {
@@ -749,6 +752,10 @@ Box::pin(async move {
 
     pub async fn tool_context(&self, auth: &AuthContext, input: &Value) -> SResult<Value> {
         auth.require_scope(ScopeName::Read)?;
+        let view = input.get("view").and_then(Value::as_str).unwrap_or("pack");
+        if view == "index" || view == "topic" {
+            return self.tool_context_progressive_view(auth, input, view).await;
+        }
         let budget = input.get("token_budget").and_then(Value::as_u64).unwrap_or(2000).max(128) as usize;
         let (views, snapshots, base_warnings) = self.recall_candidates(auth, input, None).await?;
 
@@ -865,14 +872,21 @@ Box::pin(async move {
 }).await?;
         }
 
+        let nav_sids: Vec<Uuid> = snapshots.iter().filter_map(|s| s["space_id"].as_str()).filter_map(|s| Uuid::parse_str(s).ok()).collect();
+        let nav_md = self.compact_memory_index_for_pack(auth, &nav_sids, input.get("session_id").and_then(Value::as_str)).await.unwrap_or_default();
+        let final_text = if nav_md.is_empty() { pack_out.text.clone() } else { pack_out.text.replacen("<memory_context>", &format!("<memory_context>
+<memory_index>
+{nav_md}
+</memory_index>"), 1) };
+        let final_used = if nav_md.is_empty() { pack_out.used_tokens as i64 } else { memtrace_core::search_text::estimate_tokens(&final_text) as i64 };
         Ok(json!({
             "pack_id": pack_id,
-            "text": pack_out.text,
+            "text": final_text,
             "sections": pack_out.sections,
             "snapshot_commits": snapshots,
             "causal_token": causal_token,
             "budget_tokens": budget as i64,
-            "used_tokens": pack_out.used_tokens as i64,
+            "used_tokens": final_used,
             "partial": pack_out.partial,
             "warnings": pack_out.warnings,
         }))

@@ -28,6 +28,7 @@ pub struct RecallParams {
     pub known_at: Option<String>,
     pub reference_time: Option<String>,
     pub memory_types: Vec<String>,
+    pub session_id: Option<String>,
     pub branch_id: Option<Uuid>,
 }
 
@@ -554,8 +555,8 @@ fn recall_search_current_fast(conn: &Connection, params: &RecallParams, query_ve
 
         // 3. Context blocks & 4. Procedures (bounded small queries, same as full path)
         if params.wants_item_kind("context_block") || params.wants_item_kind("core_block") {
-            let mut stmt = conn.prepare("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=?1 ORDER BY pinned DESC, updated_at DESC LIMIT 20")?;
-            let brows: Vec<(String, String, String, i64)> = stmt.query_map(params![sid.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
+            let mut stmt = conn.prepare("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=?1 AND (scope <> 'session' OR (?2 IS NOT NULL AND session_id=?2)) ORDER BY pinned DESC, updated_at DESC LIMIT 20")?;
+            let brows: Vec<(String, String, String, i64)> = stmt.query_map(params![sid.to_string(), params.session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
             for (idx, (bid_s, label, content, pinned)) in brows.into_iter().enumerate() {
                 let Ok(bid) = Uuid::parse_str(&bid_s) else { continue };
                 let rk = (idx + 1) as i64;
@@ -675,7 +676,7 @@ impl RecallParams {
 
         Ok(Self {
             query, space_ids, channels, top_k, include_disputed, explain, predicates, subject_entity_ids,
-            valid_at, known_at, reference_time, memory_types,
+            valid_at, known_at, reference_time, memory_types, session_id: input.get("session_id").and_then(Value::as_str).map(str::to_string),
             branch_id: input.get("branch_id").and_then(Value::as_str).and_then(|s| Uuid::parse_str(s).ok()),
         })
     }
@@ -1231,8 +1232,8 @@ pub fn recall_search(conn: &Connection, params: &RecallParams, query_vector: Opt
 
         // 3. Context blocks (core_blocks) when space / matching
         if params.wants_item_kind("context_block") || params.wants_item_kind("core_block") {
-            let mut stmt = conn.prepare("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=?1 ORDER BY pinned DESC, updated_at DESC LIMIT 20")?;
-            let brows: Vec<(String, String, String, i64)> = stmt.query_map(params![sid.to_string()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
+            let mut stmt = conn.prepare("SELECT block_id, label, content, pinned FROM context_blocks WHERE space_id=?1 AND (scope <> 'session' OR (?2 IS NOT NULL AND session_id=?2)) ORDER BY pinned DESC, updated_at DESC LIMIT 20")?;
+            let brows: Vec<(String, String, String, i64)> = stmt.query_map(params![sid.to_string(), params.session_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.flatten().collect();
             for (idx, (bid_s, label, content, pinned)) in brows.into_iter().enumerate() {
                 let Ok(bid) = Uuid::parse_str(&bid_s) else { continue };
                 let rk = (idx + 1) as i64;

@@ -467,7 +467,7 @@ where
                     "trigger_count": trigger_cnt,
                     "table_count": table_cnt,
                     "embedding_dims": dims,
-                    "ok": user_version == 1 && quick_check == "ok" && fts5_enabled == 1 && trigger_cnt >= 12,
+                    "ok": user_version == i64::from(crate::ddl::SCHEMA_VERSION) && quick_check == "ok" && fts5_enabled == 1 && trigger_cnt >= 12,
                 }))
             }).await?;
             let ok = report["ok"].as_bool().unwrap_or(false);

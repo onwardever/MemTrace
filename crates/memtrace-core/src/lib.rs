@@ -11,6 +11,7 @@ pub mod error;
 pub mod hash;
 pub mod mcp_summary;
 pub mod policy;
+pub mod progressive;
 pub mod procedure;
 pub mod s3;
 pub mod schemas;

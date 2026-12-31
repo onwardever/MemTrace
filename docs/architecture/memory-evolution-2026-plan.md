@@ -17,7 +17,7 @@
 | 提案 | 范围摘要 | 状态 |
 | --- | --- | --- |
 | **A（P0）派生谱系撤销闭包与可验证擦除** | PG 迁移 `0007` 收紧 `memtrace_visible_assertions`、`memtrace_erase_episode` 事务内清向量、新增 `memtrace_purge_revision_index`；Server 与个人版 `erase` 统一派生断言撤回、派生技能退休、画像页幸存证据重算、过期提案拒绝与审批守门、无引用 CAS blob 回收；`doctor --verify-erasure` 与 `memtrace_inspect kind=verify_erasure`；个人版 `tool_correct` 与 Schema/权限对齐（`assertion` 5 模式、`procedure` 映射、`source` 三模式、`episode` 仅 `erase`，`conflict` 归 `memtrace_conflict`）；`.mtrace` 导入技能状态防洗白（`imported_procedure_status`）。 | 已完成（clippy 0 告警、两工作区全量测试通过、release CLI E2E 10/10、L4 B-1..B-8 与 C-1/C-2 实测全过） |
-| **B 渐进式披露目录与增量笔记** | 复用 `collections`/`context_blocks`（`pinned`/`version`）提供目录索引与主题视图（`memtrace_context` 参数扩展）；bullet 增量维护；Python/TS Anthropic `memory_20250818` Handler SDK。 | 待实施 |
+| **B 渐进式披露目录与增量笔记** | `memtrace_context` 新增 `view=pack/index/topic` 与 `topic_path`（`allOf` 条件必填），pack 视图注入 `<memory_index>`；`memtrace_remember kind="block"`（`label`/`description` frontmatter/`pinned`/`write_policy`/`expected_version` CAS/幂等回放）与 `memtrace_correct target_kind="context_block"`（`memory:erase` + PG `0008` `memtrace_delete_context_block`）；session 级块按 `session_id` 隔离；`progressive.rs` 提供 `merge_bullets_incremental` 增量 bullet 合并与标签防穿越；Python/TS `MemTraceMemoryToolHandler` 支持 6 命令、原子改名预检、自嵌套拒绝；个人版 `user_version` 1→2 增量迁移含升级前自动快照。 | 已完成（两端 clippy 0 告警、PG `pg_progressive_blocks` 与个人版含迁移测试全过；真实 HTTP Server 上 Python SDK 11/11 与 TS SDK 10/10 全过，含 `memory_tool` live E2E） |
 | **C 检索对齐与实体/保留期/敏感度** | 个人版图检索与 Server 对齐（别名、排除已合并实体、主宾实体与 1–2 跳）；实体匹配信号与 MAC 可逆合并；`retention_until` 与 `sensitivity` 检索生效；轻量访问强化。 | 待实施 |
 | **D TOKI 裁决回执日志** | append-only `adjudications` 表（`adjudication_key` 幂等回放、输入状态哈希 CAS、策略版本）与隔离前提声明。 | 待实施 |
 | **E 轻量策略/教训层与睡眠蒸馏** | `lesson`/`strategy` 子类型与 `<lessons>` 段、高显著性 replay 优先级、跨轨迹成败对比蒸馏、增量合并与效用退役。 | 待实施 |
@@ -27,6 +27,6 @@
 
 ## 通用约束
 
-- 新 PG 迁移只增不改（当前至 `0007`），同步注册 `ALL_MIGRATIONS`；个人版 DDL/Schema 同步更新，`user_version` 升级前自动快照逻辑保持有效。
+- 新 PG 迁移只增不改（当前至 `0008`），同步注册 `ALL_MIGRATIONS`；个人版 DDL/Schema 同步更新，`user_version` 当前为 `2`，升级走 `run_migrations` 增量链（`MIGRATE_Vx_TO_Vy_SQL`）且升级前自动快照逻辑保持有效（`cli.rs doctor` 与 `backup.rs` 均按 `SCHEMA_VERSION` 常量校验）。
 - 所有工具的输出继续严格通过 `outputSchema` 校验（`additionalProperties: false`），`content` 文本块经共享 `mcp_summary` 自包含可读结果。
 - 离线蒸馏、画像重算、实体合并候选与承诺预链接一律走后台 `jobs`，绝不进入 `recall`/`context` 在线热路径。

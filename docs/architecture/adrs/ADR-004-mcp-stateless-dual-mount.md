@@ -18,6 +18,7 @@
 
 - 使用官方 `rmcp` 钉住安全测试版本（当前调研为 `3.12.x`，远高于修复 OAuth RFC 9728 `resource` 校验漏洞的 `2.0.0`），双时代支持 `2026-07-28` 与目标旧版（`2025-11-25`、`2025-06-18` 等，发布矩阵写明实测版本）。
 - 固定 12 个 `memtrace_` 前缀工具，字典序输出，`inputSchema` 用 `additionalProperties:false` 扁平参数（减少模型 JSON Schema union 出错），`outputSchema` + `structuredContent` 承载完整结构化结果，同时 `content` TextContent 自包含可读正文/有界完整 JSON（由 `memtrace_core::mcp_summary::summarize_tool_output` 统一渲染，兼容只读取 `content` 而忽略 `structuredContent` 的云端 MCP 客户端，绝不只返回条数或 `"ok"`）；业务执行失败返回 `isError:true` 文本（不带 `structuredContent`），协议/参数 Schema 失败走 JSON-RPC `-32602`。
+- 新能力在固定 12 工具内部以参数扩展落地，不增加第 13 个工具：渐进式目录/主题浏览经 `memtrace_context` 的 `view`（`pack`/`index`/`topic`）与 `topic_path`（条件必填用 JSON Schema `allOf` 表达），版本化目录块写入经 `memtrace_remember kind="block"`，块删除经 `memtrace_correct target_kind="context_block"`；Anthropic `memory_20250818` 等外部记忆协议由客户端 SDK Handler（`sdk/python`、`sdk/typescript`）翻译为上述 3 个既有工具调用，宿主 MCP `tools/list` 保持恒定。详见 [`reference/memory-tool-handler.md`](../../reference/memory-tool-handler.md)。
 - 所有跨调用状态只存 PostgreSQL，不依赖内存连接 session；验证兼容时关闭 legacy session 粘性，负载均衡无需粘会话。
 - 扩展严格按 capabilities 协商并提供普通工具回退：Skills 扩展（不可变版本 URI + SHA-256/字节清单）都有 `memtrace_procedure` 兜底；Tasks 仅在客户端声明支持时返回 Task，否则返回 `{job_id}` 供 `memtrace_inspect` 轮询；MRTR 仅对协商支持方返回 `InputRequiredResult`，否则返回 `{status:"approval_required", proposal_id}`。不依赖已弃用的 Roots、Sampling、Logging。
 
